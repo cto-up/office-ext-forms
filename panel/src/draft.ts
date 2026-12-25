@@ -8,14 +8,14 @@ import {
   type SavedForm,
 } from "./service";
 
-// Office lets a person make 60 changes an hour. The first ones are saved a
+// Office lets a person make 300 changes an hour. The first ones are saved a
 // moment after they stop typing; past BRISK in the hour, one every SLOW, so
 // that a long evening of work and a few tries stay under it.
 const PAUSE = 1_500;
 const LONGEST = 10_000;
 const QUICK = 5_000;
-const SLOW = 100_000;
-const BRISK = 20;
+const SLOW = 40_000;
+const BRISK = 200;
 const HOUR = 3_600_000;
 const AGAIN = 60_000;
 

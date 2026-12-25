@@ -143,7 +143,7 @@ test("a long evening of typing stays under the changes Office takes in an hour",
     await wait(2000);
   }
   expect(changes.length).toBeGreaterThan(30);
-  expect(changes.length).toBeLessThan(58);
+  expect(changes.length).toBeLessThan(290);
 }, 30_000);
 
 test("a refusal is shown, and what was typed is kept until they say otherwise", async () => {

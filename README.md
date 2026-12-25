@@ -2,7 +2,7 @@
 
 The extension `com.ctoup.forms` of Office: people without an account answer a public form, and each answer is a card on the board of a team. A question fills a field of the board, or is one of the form's own, and its answer is then in the description of the card.
 
-To use it: [Receive requests with a form](docs/receive-requests-with-a-form.md).
+To use it: [Make a form](docs/make-a-form.md).
 
 ## Run it
 
@@ -73,7 +73,7 @@ OFFICE_EXT_TEST_DSN='postgres://role:…@127.0.0.1/db' go test -count=1 ./...
 | An answer as a browser sends it | 1 MB (`maxSent`) | Refused; Back shows what was typed |
 | Answers | 5 an hour from one email address, 60 an hour from one network, 200 a day for an organization (`ceilings`) | Refused with when to try again, kept, counted for the author |
 
-> Note: the page Forms saves what is typed by itself, in few changes: Office takes 60 an hour from one person. The first 20 of an hour go at most every 5 seconds, the next ones every 100 seconds, or with **Save now** (`panel/src/draft.ts`).
+> Note: the page Forms saves what is typed by itself, in few changes: Office takes 300 an hour from one person. The first 200 of an hour go at most every 5 seconds, the next ones every 40 seconds, or with **Save now** (`panel/src/draft.ts`).
 
 > Note: a save sends only what changed. Two people who edit one form keep each other's questions; for the same text, the last one saved stays.
 
