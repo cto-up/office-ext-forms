@@ -1,0 +1,14 @@
+*_test.go
+*.md
+LICENSE
+Makefile
+.git
+.github
+compose.yml
+Dockerfile
+.env
+node_modules
+panel
+test
+test-results
+extension.zip

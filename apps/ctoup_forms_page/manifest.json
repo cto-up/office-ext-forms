@@ -1,0 +1,19 @@
+{
+  "key": "ctoup_forms_page",
+  "version": "1.0.0",
+  "name": { "en": "Forms", "fr": "Formulaires" },
+  "description": { "en": "Forms anybody can answer: each answer is a card.", "fr": "Des formulaires auxquels chacun répond : chaque réponse est une carte." },
+  "surfaces": ["full_page"],
+  "elements": {
+    "none": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": { "type": { "const": "none" } }
+    }
+  },
+  "permissions": ["state"],
+  "guests": "view",
+  "starters": [{ "key": "blank", "name": { "en": "Forms", "fr": "Formulaires" }, "elements": {} }],
+  "maxBytes": 1024
+}

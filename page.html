@@ -1,0 +1,56 @@
+{{define "page"}}<!doctype html>
+<html lang="{{.W.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{.Title}}{{with .Org}} – {{.}}{{end}}</title>
+<style nonce="{{.Nonce}}">{{.CSS}}</style>
+</head>
+<body>
+{{template "body" .}}
+{{if .Form}}<script nonce="{{.Nonce}}">{{.JS}}</script>{{end}}
+</body>
+</html>{{end}}
+
+{{define "body"}}<div class="sheet">
+{{if .Org}}<header class="org">{{with .Logo}}<img src="{{.}}" alt="">{{end}}<span>{{.Org}}</span></header>{{end}}
+<main>
+<h1{{if and .Focus (not .Form)}} tabindex="-1" autofocus{{end}} data-title lang="{{.Lang}}">{{.Heading}}</h1>
+{{if .Form}}<p class="lines" data-intro lang="{{.Lang}}"{{if not .Intro}} hidden{{end}}>{{.Intro}}</p>
+<div class="problem" role="alert" data-problem{{if .Focus}} tabindex="-1" autofocus{{end}}{{if not .Problem}} hidden{{end}}>{{.Problem}}{{with .WithErrors}}<ul>{{range .}}<li><a href="#{{if .Group}}{{(index .Options 0).ID}}{{else}}{{.ID}}{{end}}">{{.Label}}</a></li>{{end}}</ul>{{end}}</div>
+<form method="post" novalidate data-offline="{{.W.Offline}}" data-over="{{.W.Over}}">
+{{range .Questions}}{{template "question" .}}{{end}}
+<div class="trap" aria-hidden="true"><label for="website">{{.W.Trap}}</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+<input type="hidden" name="token" value="{{.Token}}">
+<button type="submit" data-send>{{.W.Send}}</button>
+</form>
+{{else}}<p class="lines" lang="{{.Lang}}">{{.Text}}</p>
+{{with .Again}}<p><a href="{{.}}">{{$.W.Again}}</a></p>{{end}}{{end}}
+</main>
+{{if .Form}}<footer>{{.Privacy}}</footer>{{end}}
+</div>{{end}}
+
+{{define "optional"}} <span class="optional" data-optional{{if .Required}} hidden{{end}}>({{.W.Optional}})</span>{{end}}
+
+{{define "says"}}{{with .Says}} aria-describedby="{{.}}"{{end}}{{if and .Error (ne .Kind "multi_choice")}} aria-invalid="true"{{end}}{{end}}
+
+{{define "about"}}{{with .Hint}}<p class="hint" id="{{$.ID}}-hint">{{.}}</p>{{end}}{{with .Error}}<p class="error" id="{{$.ID}}-error">{{.}}</p>{{end}}{{end}}
+
+{{define "question"}}{{$q := .}}{{if .Group}}<fieldset class="question{{if .Error}} wrong{{end}}" data-question="{{.Name}}"{{template "says" .}}{{if eq .Kind "choice"}} role="radiogroup"{{end}}>
+<legend>{{.Label}}{{template "optional" .}}</legend>
+{{template "about" .}}
+{{range $i, $o := .Options}}<label class="pick" for="{{.ID}}"><input type="{{if eq $q.Kind "choice"}}radio{{else}}checkbox{{end}}" id="{{.ID}}" name="{{$q.Name}}" value="{{.Value}}"{{if .On}} checked{{end}}{{if and $q.Required (eq $q.Kind "choice")}} required{{end}}{{if and $q.Focus (eq $i 0)}} autofocus{{end}}><span>{{.Label}}</span></label>
+{{end}}</fieldset>
+{{else if eq .Kind "checkbox"}}<div class="question{{if .Error}} wrong{{end}}" data-question="{{.Name}}">
+<label class="pick" for="{{.ID}}"><input type="checkbox" id="{{.ID}}" name="{{.Name}}" value="yes"{{if .Value}} checked{{end}}{{if .Required}} required{{end}}{{if .Focus}} autofocus{{end}}{{template "says" .}}><span>{{.Label}}{{template "optional" .}}</span></label>
+{{template "about" .}}</div>
+{{else}}<div class="question{{if .Error}} wrong{{end}}" data-question="{{.Name}}">
+<label for="{{.ID}}">{{.Label}}{{template "optional" .}}</label>
+{{template "about" .}}
+{{if .AsLines}}<textarea id="{{.ID}}" name="{{.Name}}" rows="3" data-max="{{.Max}}"{{if .Required}} required{{end}}{{if .Focus}} autofocus{{end}}{{template "says" .}}>
+{{.Value}}</textarea><p class="error" data-over hidden></p>
+{{else if eq .Kind "choice"}}<select id="{{.ID}}" name="{{.Name}}"{{if .Required}} required{{end}}{{if .Focus}} autofocus{{end}}{{template "says" .}}><option value="">{{.W.Choose}}</option>{{range .Options}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+{{else}}<input type="{{if eq .Kind "email"}}email{{else if eq .Kind "date"}}date{{else}}text{{end}}" id="{{.ID}}" name="{{.Name}}" value="{{.Value}}"{{with .Mode}} inputmode="{{.}}"{{end}}{{with .Autocomplete}} autocomplete="{{.}}"{{end}}{{if .Required}} required{{end}}{{if .Focus}} autofocus{{end}}{{template "says" .}}>
+{{end}}</div>
+{{end}}{{end}}

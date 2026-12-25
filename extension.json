@@ -1,0 +1,107 @@
+{
+  "contract": 1,
+  "id": "com.ctoup.forms",
+  "prefix": "ctoup_forms",
+  "for": "team",
+  "version": "1.0.0",
+  "name": { "en": "Forms", "fr": "Formulaires" },
+  "description": {
+    "en": "People without an account ask your team for something, and each answer is a card on its board.",
+    "fr": "Des personnes sans compte demandent quelque chose à votre équipe, et chaque réponse est une carte sur son tableau."
+  },
+  "icon": "list-checks",
+  "gets": [
+    { "en": "A page to share by a link, that anyone can answer from a phone", "fr": "Une page à partager par un lien, à laquelle chacun répond depuis son téléphone" },
+    { "en": "Each answer is a card, with its values in the fields of the board", "fr": "Chaque réponse est une carte, avec ses valeurs dans les champs du tableau" },
+    { "en": "Robots are stopped, and nobody is tracked", "fr": "Les robots sont arrêtés, et personne n'est suivi" }
+  ],
+  "service": {
+    "run": { "ours": "https://ctoup-forms.ext.404ville.com" },
+    "access": { "cards": "delete" },
+    "keeps": true
+  },
+  "apps": ["ctoup_forms_page"],
+  "pages": [{ "key": "forms", "app": "ctoup_forms_page", "icon": "list_checks", "label": { "en": "Forms", "fr": "Formulaires" } }],
+  "provides": {
+    "fields": [
+      { "key": "ctoup_forms_from", "on": "card", "kind": "text", "writer": "extension", "headline": true, "label": { "en": "From (not checked)", "fr": "De (non vérifié)" } },
+      { "key": "ctoup_forms_message", "on": "card", "kind": "text", "writer": "extension", "label": { "en": "Message", "fr": "Message" } }
+    ],
+    "commands": [
+      {
+        "key": "ctoup_forms_list",
+        "label": { "en": "List the forms", "fr": "Lister les formulaires" },
+        "description": { "en": "The forms of the team, for the page Forms.", "fr": "Les formulaires de l'équipe, pour la page Formulaires." },
+        "effect": "read",
+        "for": ["people"]
+      },
+      {
+        "key": "ctoup_forms_open",
+        "label": { "en": "Open a form", "fr": "Ouvrir un formulaire" },
+        "description": { "en": "One form, or what a new one starts with, for the page Forms.", "fr": "Un formulaire, ou de quoi en commencer un, pour la page Formulaires." },
+        "effect": "read",
+        "for": ["people"],
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "id": { "type": "string", "maxLength": 40, "title": { "en": "Form", "fr": "Formulaire" } } }
+        }
+      },
+      {
+        "key": "ctoup_forms_save",
+        "label": { "en": "Save a form", "fr": "Enregistrer un formulaire" },
+        "description": { "en": "Saves a form: its public address shows it at once.", "fr": "Enregistre un formulaire : son adresse publique le montre aussitôt." },
+        "effect": "change",
+        "for": ["people"],
+        "input": {
+          "type": "object",
+          "required": ["form"],
+          "additionalProperties": false,
+          "properties": { "form": { "type": "string", "format": "multiline", "maxLength": 20000, "title": { "en": "Form", "fr": "Formulaire" } } }
+        }
+      },
+      {
+        "key": "ctoup_forms_try",
+        "label": { "en": "Try a form", "fr": "Essayer un formulaire" },
+        "description": { "en": "Answers a form as its visitors do, and makes a card marked Test.", "fr": "Répond à un formulaire comme ses visiteurs, et crée une carte marquée Test." },
+        "effect": "change",
+        "for": ["people"],
+        "input": {
+          "type": "object",
+          "required": ["id", "answers"],
+          "additionalProperties": false,
+          "properties": {
+            "id": { "type": "string", "maxLength": 40, "title": { "en": "Form", "fr": "Formulaire" } },
+            "answers": { "type": "string", "format": "multiline", "maxLength": 60000, "title": { "en": "Answers", "fr": "Réponses" } }
+          }
+        }
+      },
+      {
+        "key": "ctoup_forms_delete_test",
+        "label": { "en": "Delete the test card", "fr": "Supprimer la carte de test" },
+        "description": { "en": "Deletes a card that trying a form made.", "fr": "Supprime une carte créée en essayant un formulaire." },
+        "effect": "delete",
+        "for": ["people"],
+        "input": {
+          "type": "object",
+          "required": ["card"],
+          "additionalProperties": false,
+          "properties": { "card": { "type": "string", "maxLength": 40, "title": { "en": "Card", "fr": "Carte" } } }
+        }
+      },
+      {
+        "key": "ctoup_forms_delete",
+        "label": { "en": "Delete a form", "fr": "Supprimer un formulaire" },
+        "description": { "en": "Deletes a form and closes its public address. The cards it made stay.", "fr": "Supprime un formulaire et ferme son adresse publique. Les cartes créées restent." },
+        "effect": "delete",
+        "for": ["people"],
+        "input": {
+          "type": "object",
+          "required": ["id"],
+          "additionalProperties": false,
+          "properties": { "id": { "type": "string", "maxLength": 40, "title": { "en": "Form", "fr": "Formulaire" } } }
+        }
+      }
+    ]
+  }
+}

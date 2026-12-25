@@ -1,0 +1,365 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	officeext "github.com/cto-up/office-ext-go"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// migrations make the service's own tables. What a visitor wrote, in told, is
+// kept until its card exists; sender and network are hashes, kept for a day.
+var migrations = []string{
+	`CREATE TABLE {prefix}_forms (
+		id text PRIMARY KEY,
+		installation_id uuid NOT NULL REFERENCES {prefix}_installations (id) ON DELETE CASCADE,
+		team_id text NOT NULL,
+		author_id text NOT NULL,
+		lang text NOT NULL,
+		title text NOT NULL,
+		intro text NOT NULL,
+		thanks text NOT NULL,
+		questions jsonb NOT NULL,
+		version integer NOT NULL DEFAULT 1,
+		created_at timestamptz NOT NULL DEFAULT now(),
+		updated_at timestamptz NOT NULL DEFAULT now()
+	);
+	CREATE INDEX {prefix}_forms_team ON {prefix}_forms (installation_id, team_id);
+	CREATE TABLE {prefix}_answers (
+		id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		installation_id uuid NOT NULL REFERENCES {prefix}_installations (id) ON DELETE CASCADE,
+		form_id text NOT NULL REFERENCES {prefix}_forms (id) ON DELETE CASCADE,
+		key text NOT NULL,
+		ref text NOT NULL,
+		test boolean NOT NULL DEFAULT false,
+		sender text NOT NULL DEFAULT '',
+		network text NOT NULL DEFAULT '',
+		told jsonb,
+		card_id text NOT NULL DEFAULT '',
+		creating boolean NOT NULL DEFAULT false,
+		attempts integer NOT NULL DEFAULT 0,
+		next_at timestamptz NOT NULL DEFAULT now(),
+		sent_at timestamptz NOT NULL DEFAULT now(),
+		UNIQUE (form_id, key)
+	);
+	CREATE INDEX {prefix}_answers_sent ON {prefix}_answers (installation_id, sent_at);
+	CREATE INDEX {prefix}_answers_waiting ON {prefix}_answers (next_at) WHERE told IS NOT NULL;
+	CREATE TABLE {prefix}_refused (
+		installation_id uuid NOT NULL REFERENCES {prefix}_installations (id) ON DELETE CASCADE,
+		form_id text NOT NULL REFERENCES {prefix}_forms (id) ON DELETE CASCADE,
+		day date NOT NULL DEFAULT current_date,
+		reason text NOT NULL,
+		n integer NOT NULL DEFAULT 1,
+		PRIMARY KEY (form_id, day, reason)
+	);`,
+}
+
+const (
+	refLength = 10
+	// refusedDays is how far back the page Forms counts what was refused.
+	refusedDays = 7
+	// deliveryLease is when an answer may be taken again: whoever took it died.
+	deliveryLease = 2 * time.Minute
+)
+
+type store struct{ pool *pgxpool.Pool }
+
+func openStore(s officeext.Store) (*store, error) {
+	pg, ok := s.(*officeext.PostgresStore)
+	if !ok {
+		return nil, errors.New("this service needs a database: set DATABASE_URL")
+	}
+	return &store{pg.Pool()}, nil
+}
+
+func sql(q string) string { return strings.ReplaceAll(q, "{prefix}", "ctoup_forms") }
+
+func (s *store) exec(ctx context.Context, what, q string, args ...any) (pgconn.CommandTag, error) {
+	tag, err := s.pool.Exec(ctx, sql(q), args...)
+	if err != nil {
+		return tag, fmt.Errorf("%s: %w", what, err)
+	}
+	return tag, nil
+}
+
+var (
+	errNoForm  = errors.New("no such form")
+	errChanged = errors.New("the form was changed by somebody else")
+	errFull    = errors.New("the team has as many forms as it may")
+)
+
+const formColumns = `f.id, f.installation_id::text, f.team_id, f.author_id, f.lang, f.title, f.intro, f.thanks, f.questions, f.version`
+
+func scanForm(row pgx.Row, more ...any) (form, error) {
+	var f form
+	err := row.Scan(append([]any{&f.ID, &f.installation, &f.team, &f.author, &f.lang, &f.Title, &f.Intro, &f.Thanks, &f.Questions, &f.Version}, more...)...)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return f, errNoForm
+	}
+	return f, err
+}
+
+// public is the form at an address, whoever asks.
+func (s *store) public(ctx context.Context, id string) (form, error) {
+	return scanForm(s.pool.QueryRow(ctx, sql(`SELECT `+formColumns+` FROM {prefix}_forms f WHERE id = $1`), id))
+}
+
+// form is one of a team's.
+func (s *store) form(ctx context.Context, installation, team, id string) (form, error) {
+	return scanForm(s.pool.QueryRow(ctx, sql(`SELECT `+formColumns+` FROM {prefix}_forms f WHERE installation_id = $1 AND team_id = $2 AND id = $3`), installation, team, id))
+}
+
+// save makes the form, or changes the version that was open.
+func (s *store) save(ctx context.Context, f form) (form, error) {
+	questions, err := json.Marshal(append([]question{}, f.Questions...))
+	if err != nil {
+		return f, err
+	}
+	if f.ID != "" {
+		saved, err := scanForm(s.pool.QueryRow(ctx, sql(`UPDATE {prefix}_forms f SET title = $5, intro = $6, thanks = $7, questions = $8, version = version + 1, updated_at = now()
+			WHERE installation_id = $1 AND team_id = $2 AND id = $3 AND version = $4 RETURNING `+formColumns),
+			f.installation, f.team, f.ID, f.Version, f.Title, f.Intro, f.Thanks, questions))
+		if errors.Is(err, errNoForm) {
+			if _, err := s.form(ctx, f.installation, f.team, f.ID); err != nil {
+				return f, err
+			}
+			return f, errChanged
+		}
+		return saved, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := oneAtATime(ctx, tx, f.installation); err != nil {
+			return err
+		}
+		var n int
+		if err := tx.QueryRow(ctx, sql(`SELECT count(*) FROM {prefix}_forms WHERE installation_id = $1 AND team_id = $2`), f.installation, f.team).Scan(&n); err != nil {
+			return err
+		}
+		if n >= maxForms {
+			return errFull
+		}
+		f, err = scanForm(tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_forms AS f (id, installation_id, team_id, author_id, lang, title, intro, thanks, questions)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+formColumns), rand.Text(), f.installation, f.team, f.author, f.lang, f.Title, f.Intro, f.Thanks, questions))
+		return err
+	})
+	return f, err
+}
+
+// oneAtATime holds the others of an installation until tx ends.
+func oneAtATime(ctx context.Context, tx pgx.Tx, installation string) error {
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "ctoup_forms "+installation)
+	return err
+}
+
+// counts are what became of a form's answers.
+type counts struct {
+	Answers int `json:"answers"`
+	// Waiting are those whose card is not made yet.
+	Waiting int            `json:"waiting"`
+	Refused map[string]int `json:"refused"`
+}
+
+const countColumns = `(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND NOT a.test),
+	(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND a.told IS NOT NULL),
+	(SELECT COALESCE(jsonb_object_agg(reason, n), '{}') FROM (SELECT reason, sum(n) AS n FROM {prefix}_refused r
+		WHERE r.form_id = f.id AND day > current_date - $3::int GROUP BY reason) AS r)`
+
+type listed struct {
+	form
+	counts
+}
+
+func (s *store) list(ctx context.Context, installation, team string) ([]listed, error) {
+	rows, err := s.pool.Query(ctx, sql(`SELECT `+formColumns+`, `+countColumns+` FROM {prefix}_forms f
+		WHERE installation_id = $1 AND team_id = $2 ORDER BY f.updated_at DESC, f.id`), installation, team, refusedDays)
+	if err != nil {
+		return nil, fmt.Errorf("list the forms: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (l listed, err error) {
+		l.form, err = scanForm(row, &l.Answers, &l.Waiting, &l.Refused)
+		return l, err
+	})
+}
+
+func (s *store) counts(ctx context.Context, f form) (c counts, err error) {
+	err = s.pool.QueryRow(ctx, sql(`SELECT `+countColumns+` FROM {prefix}_forms f WHERE f.installation_id = $1 AND f.id = $2`), f.installation, f.ID, refusedDays).
+		Scan(&c.Answers, &c.Waiting, &c.Refused)
+	return c, err
+}
+
+var errWaiting = errors.New("answers wait for their card")
+
+// delete keeps a form whose answers are nowhere else yet.
+func (s *store) delete(ctx context.Context, installation, team, id string) error {
+	tag, err := s.exec(ctx, "delete a form", `DELETE FROM {prefix}_forms f WHERE installation_id = $1 AND team_id = $2 AND id = $3
+		AND NOT EXISTS (SELECT 1 FROM {prefix}_answers a WHERE a.form_id = f.id AND told IS NOT NULL)`, installation, team, id)
+	if err != nil || tag.RowsAffected() > 0 {
+		return err
+	}
+	if _, err := s.form(ctx, installation, team, id); err != nil {
+		return err
+	}
+	return errWaiting
+}
+
+func (s *store) usage(ctx context.Context, installation string) (forms, answers int64, err error) {
+	err = s.pool.QueryRow(ctx, sql(`SELECT (SELECT count(*) FROM {prefix}_forms WHERE installation_id = $1), (SELECT count(*) FROM {prefix}_answers WHERE installation_id = $1)`), installation).Scan(&forms, &answers)
+	return forms, answers, err
+}
+
+// Why an answer is refused, as the page Forms counts it.
+const (
+	refusedEmail   = "email"
+	refusedNetwork = "network"
+	refusedDay     = "day"
+	refusedRobot   = "robot"
+)
+
+// ceiling is how many answers an organization takes within a time.
+type ceiling struct {
+	reason, where string
+	most          int
+	within        time.Duration
+}
+
+const (
+	maxFromEmail   = 5
+	maxFromNetwork = 60
+	maxInADay      = 200
+)
+
+var ceilings = []ceiling{
+	{refusedEmail, `sender = $2`, maxFromEmail, time.Hour},
+	{refusedNetwork, `network = $2`, maxFromNetwork, time.Hour},
+	{refusedDay, `$2 = ''`, maxInADay, 24 * time.Hour},
+}
+
+// overError is an answer over a ceiling, and how long until one fits.
+type overError struct {
+	reason string
+	most   int
+	wait   time.Duration
+}
+
+func (e overError) Error() string { return "over the ceiling " + e.reason }
+
+// visit is an answer as it arrived. The same key again is the same answer sent twice.
+type visit struct {
+	key, sender, network string
+	answer               answer
+}
+
+// take keeps an answer, or says which ceiling it is over.
+func (s *store) take(ctx context.Context, f form, v visit) error {
+	told, err := json.Marshal(v.answer)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := oneAtATime(ctx, tx, f.installation); err != nil {
+			return err
+		}
+		var before bool
+		if err := tx.QueryRow(ctx, sql(`SELECT EXISTS (SELECT 1 FROM {prefix}_answers WHERE form_id = $1 AND key = $2)`), f.ID, v.key).Scan(&before); err != nil || before {
+			return err
+		}
+		for _, c := range ceilings {
+			who := map[string]string{refusedEmail: v.sender, refusedNetwork: v.network}[c.reason]
+			var wait float64
+			err := tx.QueryRow(ctx, sql(`SELECT EXTRACT(EPOCH FROM sent_at + make_interval(secs => $4) - now())::float8 FROM {prefix}_answers
+				WHERE installation_id = $1 AND NOT test AND `+c.where+` AND sent_at > now() - make_interval(secs => $4)
+				ORDER BY sent_at DESC OFFSET $3 LIMIT 1`), f.installation, who, c.most-1, c.within.Seconds()).Scan(&wait)
+			if err == nil {
+				return overError{c.reason, c.most, time.Duration(wait * float64(time.Second))}
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("count the answers: %w", err)
+			}
+		}
+		_, err := tx.Exec(ctx, sql(`INSERT INTO {prefix}_answers (installation_id, form_id, key, ref, sender, network, told) VALUES ($1, $2, $3, $4, $5, $6, $7)`),
+			f.installation, f.ID, v.key, newRef(), v.sender, v.network, told)
+		return err
+	})
+}
+
+// newRef finds a card again after an answer of Office was lost.
+func newRef() string { return rand.Text()[:refLength] }
+
+func (s *store) refuse(ctx context.Context, f form, reason string) error {
+	_, err := s.exec(ctx, "count a refusal", `INSERT INTO {prefix}_refused AS r (installation_id, form_id, reason) VALUES ($1, $2, $3)
+		ON CONFLICT (form_id, day, reason) DO UPDATE SET n = r.n + 1`, f.installation, f.ID, reason)
+	return err
+}
+
+// waiting is an answer whose card is to make.
+type waiting struct {
+	form
+	answer   answer
+	row      int64
+	ref      string
+	attempts int
+	// asked says that a card was asked for and that no answer came back.
+	asked bool
+}
+
+// due gives some answers to one worker.
+func (s *store) due(ctx context.Context, installations []string, most int) ([]waiting, error) {
+	rows, err := s.pool.Query(ctx, sql(`UPDATE {prefix}_answers a SET attempts = attempts + 1, next_at = now() + make_interval(secs => $3)
+		FROM {prefix}_forms f WHERE f.id = a.form_id AND a.id IN (SELECT id FROM {prefix}_answers
+			WHERE told IS NOT NULL AND next_at <= now() AND installation_id = ANY ($1::uuid[]) ORDER BY next_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+		RETURNING `+formColumns+`, a.id, a.ref, a.attempts, a.creating, a.told`), installations, most, deliveryLease.Seconds())
+	if err != nil {
+		return nil, fmt.Errorf("read the answers that wait: %w", err)
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (w waiting, err error) {
+		w.form, err = scanForm(row, &w.row, &w.ref, &w.attempts, &w.asked, &w.answer)
+		return w, err
+	})
+}
+
+func (s *store) asking(ctx context.Context, w waiting) error {
+	_, err := s.exec(ctx, "note that a card is asked for", `UPDATE {prefix}_answers SET creating = true WHERE id = $1`, w.row)
+	return err
+}
+
+// made forgets what the visitor wrote: it is on the card.
+func (s *store) made(ctx context.Context, w waiting, card string) error {
+	_, err := s.exec(ctx, "keep the card", `UPDATE {prefix}_answers SET card_id = $2, told = NULL, creating = false WHERE id = $1`, w.row, card)
+	return err
+}
+
+func (s *store) later(ctx context.Context, w waiting, wait time.Duration, asked bool) error {
+	_, err := s.exec(ctx, "try a card later", `UPDATE {prefix}_answers SET next_at = now() + make_interval(secs => $2), creating = $3 WHERE id = $1`, w.row, wait.Seconds(), asked)
+	return err
+}
+
+func (s *store) addTest(ctx context.Context, f form, ref, card string) error {
+	_, err := s.exec(ctx, "keep a test", `INSERT INTO {prefix}_answers (installation_id, form_id, key, ref, test, card_id) VALUES ($1, $2, $3, $3, true, $4)`, f.installation, f.ID, ref, card)
+	return err
+}
+
+// isTest says whether trying a form of the team made the card.
+func (s *store) isTest(ctx context.Context, installation, team, card string) (yes bool, err error) {
+	err = s.pool.QueryRow(ctx, sql(`SELECT EXISTS (SELECT 1 FROM {prefix}_answers a JOIN {prefix}_forms f ON f.id = a.form_id
+		WHERE a.installation_id = $1 AND f.team_id = $2 AND a.card_id = $3 AND a.test)`), installation, team, card).Scan(&yes)
+	return yes, err
+}
+
+func (s *store) forgetTest(ctx context.Context, installation, card string) error {
+	_, err := s.exec(ctx, "forget a test", `DELETE FROM {prefix}_answers WHERE installation_id = $1 AND card_id = $2 AND test`, installation, card)
+	return err
+}
+
+// forgetSenders ends the day for which the ceilings need to know who sent.
+func (s *store) forgetSenders(ctx context.Context) error {
+	_, err := s.exec(ctx, "forget the senders", `UPDATE {prefix}_answers SET sender = '', network = '' WHERE sender <> '' AND sent_at < now() - interval '1 day'`)
+	return err
+}

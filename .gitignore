@@ -1,0 +1,12 @@
+/node_modules/
+/apps/*/index.html
+/extension.zip
+/office-ext-forms
+/forms
+/test-results/
+/playwright-report/
+.env
+.DS_Store
+/.idea/
+go.work
+go.work.sum
