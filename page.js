@@ -1,10 +1,8 @@
-globalThis.formPage = (root, { send = overTheWeb, pick, kept } = {}) => {
+globalThis.formPage = (root, { send = overTheWeb, pick } = {}) => {
   /** The files that were picked, by the name of their input: no correction loses them. */
   const files = {};
   let form;
   let had;
-  let undo;
-  let timer;
   let sending = false;
   const one = (css, from = root) => from.querySelector(css);
   const all = (css, from = form) => [...from.querySelectorAll(css)];
@@ -44,39 +42,6 @@ globalThis.formPage = (root, { send = overTheWeb, pick, kept } = {}) => {
       box.hidden = !(any ? rules.some(hit) : rules.every(hit));
       for (const e of all("input, textarea, select", box)) e.disabled = box.hidden;
     }
-  }
-
-  const typed = () =>
-    [...new FormData(form)].filter(
-      ([name, value]) =>
-        typeof value === "string" && value && !["token", "website"].includes(name)
-    );
-
-  function fill(answers) {
-    for (const e of all("input:not([type=file], [type=hidden]), textarea, select")) {
-      if (e.name === "website") continue;
-      const mine = answers.filter(([name]) => name === e.name).map(([, v]) => v);
-      if (["checkbox", "radio"].includes(e.type)) e.checked = mine.includes(e.value);
-      else e.value = mine[0] ?? "";
-      if (e.localName === "select" && e.selectedIndex < 0) e.value = "";
-    }
-    had = new Map(all("[data-rank]").map((s) => [s, s.value]));
-    follow();
-  }
-
-  function keep() {
-    clearTimeout(timer);
-    timer = undefined;
-    const now = typed();
-    kept?.write(now.length ? now : undefined);
-  }
-
-  function back(emptied) {
-    const said = one("[data-said]");
-    const button = one("[data-again]");
-    one("[data-back]").hidden = false;
-    said.textContent = emptied ? said.dataset.emptyText : said.dataset.backText;
-    button.textContent = emptied ? button.dataset.undoText : button.dataset.againText;
   }
 
   function wrongWith(input, f) {
@@ -152,9 +117,6 @@ globalThis.formPage = (root, { send = overTheWeb, pick, kept } = {}) => {
       const page = one(".sheet", next);
       if (!done && !one("form", next))
         return say(`${one("h1", page).textContent}. ${one("main p", page).textContent}`);
-      clearTimeout(timer);
-      timer = undefined;
-      if (done) kept?.write();
       one(".sheet").replaceWith(page);
       if (root === document) document.title = next.title;
       if (!done) start();
@@ -170,12 +132,8 @@ globalThis.formPage = (root, { send = overTheWeb, pick, kept } = {}) => {
 
   function start() {
     form = one("form");
-    one("[data-kept]").hidden = !kept?.long;
     form.addEventListener("input", ({ target }) => {
-      if (undo) one("[data-back]").hidden = true;
-      undo = undefined;
       follow();
-      timer ??= setTimeout(keep, 500);
       const max = Number(target.dataset.max);
       if (!max) return;
       const over = [...target.value.trim()].length - max;
@@ -199,13 +157,6 @@ globalThis.formPage = (root, { send = overTheWeb, pick, kept } = {}) => {
       e.preventDefault();
       void sendIt();
     });
-    one("[data-again]").addEventListener("click", () => {
-      const now = undo ?? [];
-      undo = undo ? undefined : typed();
-      fill(now);
-      keep();
-      back(!!undo);
-    });
     had = new Map(all("[data-rank]").map((s) => [s, s.value]));
     for (const p of all("[data-pick-again]")) p.hidden = true;
     for (const input of all("input[type=file]")) {
@@ -221,15 +172,6 @@ globalThis.formPage = (root, { send = overTheWeb, pick, kept } = {}) => {
   }
 
   start();
-  const before = kept?.read();
-  if (before) {
-    fill(before);
-    back(false);
-  }
-  if (kept)
-    addEventListener("pagehide", () => {
-      if (timer) keep();
-    });
   return { send: sendIt };
 };
 
@@ -237,37 +179,3 @@ async function overTheWeb(body) {
   const answer = await fetch(location.pathname, { method: "POST", body });
   return { html: await answer.text(), done: answer.ok };
 }
-
-/**
- * Where a visitor's answers wait until they are sent: this browser, for 30
- * days. Without the origin of its address the page has no storage: Safari then
- * keeps them through a reload, in its history, and other browsers do not.
- */
-globalThis.keptHere = () => {
-  const start = "form ";
-  const key = start + location.pathname;
-  const recent = (d) => d?.at > Date.now() - 30 * 864e5;
-  let store;
-  try {
-    store = localStorage;
-    for (const k of Object.keys(store))
-      if (k.startsWith(start) && !recent(JSON.parse(store.getItem(k)))) store.removeItem(k);
-  } catch {}
-  return {
-    long: !!store,
-    read() {
-      try {
-        const d = store ? JSON.parse(store.getItem(key)) : history.state;
-        return recent(d) ? d.typed : undefined;
-      } catch {}
-    },
-    write(typed) {
-      const d = typed ? { at: Date.now(), typed } : null;
-      try {
-        if (!store) history.replaceState(d, "");
-        else if (d) store.setItem(key, JSON.stringify(d));
-        else store.removeItem(key);
-      } catch {}
-    },
-  };
-};

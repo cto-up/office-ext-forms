@@ -288,7 +288,7 @@ test("leaving a form saves it", async () => {
 
 /** What page.js needs of page.html. */
 const publicPage = (questions: string) =>
-  `<div class="sheet"><div data-problem hidden></div><form><div data-back hidden><p data-said></p><button data-again></button></div>${questions}<button data-send>Send</button><p data-sent></p></form><span data-kept hidden></span></div>`;
+  `<div class="sheet"><div data-problem hidden></div><form>${questions}<button data-send>Send</button><p data-sent></p></form><span data-kept hidden></span></div>`;
 
 test("trying a form saves it first, and shows the card", async () => {
   const asked: string[] = [];

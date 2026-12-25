@@ -18,11 +18,6 @@ const file = (name: string, buffer = PDF, mimeType = "application/pdf") => ({ na
 const send = (page: Page) => page.getByRole("button", { name: "Send" }).click();
 const sent = (page: Page) => expect(page.getByRole("heading", { name: "Your answers are sent" })).toBeFocused();
 const cardOf = (page: Page, from: string) => async () => (await cards(page)).find((c) => c.from === from);
-/** The same form where the page has the origin of its address. */
-const stored = async (page: Page, address: string) => {
-  const res = await page.request.get(address, { maxRedirects: 0 });
-  return res.headers()["location"].replace("/public/", "/stored/").replace(/^\/stored\/[^/]+/, "/stored");
-};
 
 test.beforeEach(({ page }) => page.setViewportSize(PHONE));
 
@@ -82,67 +77,6 @@ test("the browser and the service agree on what is asked", async ({ page }) => {
     await expect(page.locator("[data-sent]")).toBeEmpty();
     await expect.poll(async () => (await wrong()).filter((q) => q !== "q-rank")).toEqual(names);
   }
-});
-
-test("a page closed halfway has its answers when it is opened again", async ({ page, context }) => {
-  const { address } = await madeWith(page, "Order", [...urgent, plan()]);
-  const at = await stored(page, address);
-  await page.goto(at);
-  await expect(page.getByText("your answers stay in this browser only, for 30 days")).toBeVisible();
-  await page.getByLabel("What do you need?").fill("A tree");
-  await page.getByLabel("Yes").check();
-  await page.getByLabel("By when?").fill("2027-03-31");
-  await page.close();
-
-  const again = await context.newPage();
-  await again.setViewportSize(PHONE);
-  await again.goto(at);
-  await expect(again.getByText("Your answers from last time are here.")).toBeVisible();
-  await expect(again.getByLabel("What do you need?")).toHaveValue("A tree");
-  await expect(again.getByLabel("By when?")).toHaveValue("2027-03-31");
-  expect(await violations(again)).toEqual([]);
-  await again.getByRole("button", { name: "Start again" }).click();
-  await expect(again.getByLabel("What do you need?")).toHaveValue("");
-  await expect(again.getByLabel("By when?")).toBeHidden();
-  await again.getByRole("button", { name: "Bring my answers back" }).click();
-  await expect(again.getByLabel("By when?")).toHaveValue("2027-03-31");
-  await again.getByLabel("Your email address").fill(email());
-  await send(again);
-  await sent(again);
-  await again.goto(at);
-  await expect(again.getByLabel("What do you need?")).toHaveValue("");
-  await expect(again.getByRole("button", { name: "Start again" })).toBeHidden();
-});
-
-test("answers are kept for 30 days, and no longer", async ({ page }) => {
-  const { address } = await madeWith(page, "Order", urgent);
-  const at = await stored(page, address);
-  const old = async (days: number) => {
-    await page.goto(at);
-    await page.evaluate(([path, days]) => {
-      localStorage.setItem(`form ${path}`, JSON.stringify({ at: Date.now() - Number(days) * 864e5, typed: [["q-need", "Old"]] }));
-      localStorage.setItem("form /another", JSON.stringify({ at: 0, typed: [] }));
-    }, [at, days]);
-    await page.reload();
-  };
-  await old(29.9);
-  await expect(page.getByLabel("What do you need?")).toHaveValue("Old");
-  await old(30.1);
-  await expect(page.getByLabel("What do you need?")).toHaveValue("");
-  expect(await page.evaluate(() => localStorage.length)).toBe(0);
-});
-
-test("without storage, the page promises nothing, and Safari keeps answers through a reload", async ({ page, browserName }) => {
-  const { address } = await madeWith(page, "Order", urgent);
-  await page.goto(address);
-  await page.getByLabel("What do you need?").fill("A tree");
-  await page.getByLabel("Yes").check();
-  await expect(page.locator("[data-kept]")).toBeHidden();
-  if (browserName !== "webkit") return;
-  await expect.poll(() => page.evaluate(() => JSON.stringify(history.state))).toContain("A tree");
-  await page.reload();
-  await expect(page.getByLabel("What do you need?")).toHaveValue("A tree");
-  await expect(page.getByLabel("By when?")).toBeVisible();
 });
 
 test("a file that is too large is said beside it when it is picked, and the answers stay", async ({ page }) => {

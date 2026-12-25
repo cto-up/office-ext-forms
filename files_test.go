@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -221,6 +222,15 @@ func TestAnAnswerWithFilesHasALimitInAll(t *testing.T) {
 		t.Error(got.Code)
 	}
 	has(t, "the page", got.body, "5 files at most, of 25 MB each")
+	// A sender who says no length is stopped on the way.
+	req := httptest.NewRequest("POST", "/"+id, io.MultiReader(strings.NewReader("--x\r\nContent-Disposition: form-data; name=\"q-plan\"; filename=\"a\"\r\n\r\n"), io.LimitReader(rand.Reader, maxBody)))
+	req.ContentLength = -1
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+	w := httptest.NewRecorder()
+	r.x.ServePublic(w, req, officeext.Installation{ID: r.in.ID})
+	if w.Code == http.StatusSeeOther || w.Code == http.StatusOK {
+		t.Error(w.Code)
+	}
 	if n := r.count(kept); n != 0 {
 		t.Errorf("%d files stay", n)
 	}

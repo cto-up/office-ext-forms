@@ -41,11 +41,6 @@ func TestForTheBrowser(t *testing.T) {
 	mux.Handle(public+"/", http.StripPrefix(public, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.x.ServePublic(w, req, officeext.Installation{ID: r.in.ID})
 	})))
-	// As a server that gives the page the origin of its address, for the tests of
-	// what a browser keeps.
-	mux.Handle("/stored/", http.StripPrefix("/stored", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		r.x.ServePublic(withOrigin{w}, req, officeext.Installation{ID: r.in.ID})
-	})))
 	// As Office does.
 	mux.HandleFunc("GET /go/forms/{form}", func(w http.ResponseWriter, req *http.Request) {
 		http.Redirect(w, req, public+"/"+req.PathValue("form"), http.StatusFound)
@@ -91,14 +86,4 @@ func TestForTheBrowser(t *testing.T) {
 	srv := &http.Server{Handler: mux}
 	go func() { <-ctx.Done(); _ = srv.Close() }()
 	_ = srv.Serve(ln)
-}
-
-type withOrigin struct{ http.ResponseWriter }
-
-func (w withOrigin) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-func (w withOrigin) WriteHeader(status int) {
-	h := w.Header()
-	h.Set("Content-Security-Policy", h.Get("Content-Security-Policy")+" allow-same-origin")
-	w.ResponseWriter.WriteHeader(status)
 }

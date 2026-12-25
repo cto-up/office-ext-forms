@@ -9,7 +9,7 @@
 </head>
 <body>
 {{template "body" .}}
-{{if .Form}}<script nonce="{{.Nonce}}">{{.JS}}formPage(document, { kept: keptHere() });</script>{{end}}
+{{if .Form}}<script nonce="{{.Nonce}}">{{.JS}}formPage(document);</script>{{end}}
 </body>
 </html>{{end}}
 
@@ -20,7 +20,6 @@
 {{if .Form}}{{with .Intro}}<p class="lines" lang="{{$.Lang}}">{{.}}</p>{{end}}
 <div class="problem" role="alert" data-problem{{if .Focus}} tabindex="-1" autofocus{{end}}{{if not .Problem}} hidden{{end}}>{{.Problem}}{{with .WithErrors}}<ul>{{range .}}<li><a href="#{{.First}}">{{.Label}}</a></li>{{end}}</ul>{{end}}</div>
 <form method="post" enctype="multipart/form-data" novalidate data-offline="{{.W.Offline}}" data-over="{{.W.Over}}" data-sending="{{.W.Sending}}" data-not-sent="{{.W.NotSent}}" data-size="{{.Size}}" data-large="{{.W.FileLarge}}" data-megabytes="{{.Megabytes}}" data-unit="{{.W.MB}}" data-many="{{.W.FilesMany}}" data-kind="{{.W.FileKind}}" data-empty="{{.W.FileEmpty}}" data-lang="{{.W.Lang}}" data-remove="{{.W.RemoveFile}}">
-<div class="back" data-back hidden><p role="status" data-said data-back-text="{{.W.Back}}" data-empty-text="{{.W.Emptied}}"></p><button type="button" class="second" data-again data-again-text="{{.W.StartAgain}}" data-undo-text="{{.W.BringBack}}">{{.W.StartAgain}}</button></div>
 {{range .Questions}}{{template "question" .}}{{end}}
 <div class="trap" aria-hidden="true"><label for="website">{{.W.Trap}}</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
 <input type="hidden" name="token" value="{{.Token}}">
@@ -30,7 +29,7 @@
 {{else}}<p class="lines" lang="{{.Lang}}">{{.Text}}</p>
 {{with .Again}}<p><a href="{{.}}">{{$.W.Again}}</a></p>{{end}}{{end}}
 </main>
-{{if .Form}}<footer>{{.Privacy}} <span data-kept hidden>{{.W.Kept}}</span></footer>{{end}}
+{{if .Form}}<footer>{{.Privacy}}</footer>{{end}}
 </div>{{end}}
 
 {{define "optional"}}{{if not .Required}} <span class="optional"{{template "own" .}}>({{.W.Optional}})</span>{{end}}{{end}}

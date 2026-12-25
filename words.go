@@ -31,7 +31,6 @@ type words struct {
 	MB, OneFile, ManyFiles, FileLarge, FileKind, FileEmpty  string
 	FileName, FilesMany, FilesLarge, MissingFile, PickAgain string
 	RemoveFile, NoRoom, Sending, NotSent                    string
-	Kept, Back, StartAgain, Emptied, BringBack              string
 }
 
 func (w words) missing(q ask) string {
@@ -121,8 +120,6 @@ var english = words{
 	MissingFile: "Add a file.", PickAgain: "Pick your files again: this browser does not keep them.", RemoveFile: "Remove %s",
 	NoRoom:  "Not sent yet: too many files wait for this team at the moment. Your answers are still here: send them in an hour, or without a file.",
 	Sending: "Sending… Leave this page open.", NotSent: "Not sent: this page did not reach the form. Your answers are still here. Check your connection, then select Send again.",
-	Kept: "Until you send them, your answers stay in this browser only, for 30 days at most. Files do not.",
-	Back: "Your answers from last time are here.", StartAgain: "Start again", Emptied: "The form is empty again.", BringBack: "Bring my answers back",
 }
 
 var french = words{
@@ -164,8 +161,6 @@ var french = words{
 	MissingFile: "Ajoutez un fichier.", PickAgain: "Choisissez à nouveau vos fichiers : ce navigateur ne les garde pas.", RemoveFile: "Retirer %s",
 	NoRoom:  "Pas encore envoyé : trop de fichiers attendent pour cette équipe en ce moment. Vos réponses sont toujours là : envoyez-les dans une heure, ou sans fichier.",
 	Sending: "Envoi… Laissez cette page ouverte.", NotSent: "Pas envoyé : cette page n'a pas pu joindre le formulaire. Vos réponses sont toujours là. Vérifiez votre connexion, puis sélectionnez Envoyer à nouveau.",
-	Kept: "Jusqu'à l'envoi, vos réponses restent dans ce navigateur seulement, 30 jours au plus. Pas les fichiers.",
-	Back: "Vos réponses de la dernière fois sont là.", StartAgain: "Recommencer", Emptied: "Le formulaire est vide à nouveau.", BringBack: "Remettre mes réponses",
 }
 
 func wordsIn(lang string) words {

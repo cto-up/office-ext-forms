@@ -90,7 +90,7 @@ OFFICE_EXT_TEST_DSN='postgres://role:…@127.0.0.1/db' go test -count=1 ./...
 | A form | Somebody deletes it, or the extension's data is erased |
 | What a visitor wrote | Its card is made, in seconds; when Office is away, until it is back |
 | A file | Its card has it, in seconds; 30 days at most (`fileLast`). No address of the service gives it back |
-| An answer that is not sent | In the visitor's browser only, for 30 days, where the page may use its storage. Without `allow-same-origin` in the policy of its address, it may not: Safari then keeps it through a reload, and other browsers do not |
+| An answer that is not sent | Nowhere: it is lost when the page is closed |
 | A hash of the email address and of the network, made with `ENCRYPTION_KEY` | A day |
 | That an answer came, when, and its card | The form is deleted |
 | How many were refused, by day and reason | The form is deleted |

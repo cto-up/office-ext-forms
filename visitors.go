@@ -316,6 +316,12 @@ func (s *service) read(w http.ResponseWriter, r *http.Request, o opened, asks []
 }
 
 func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
+	if r.ContentLength > maxBody {
+		w.Header().Set("Connection", "close")
+		words := spoken(r.Header.Get("Accept-Language"))
+		s.answer(w, r, http.StatusRequestEntityTooLarge, messageView(words.TooLargeTitle, fmt.Sprintf(words.FilesLarge, maxFiles, words.size(maxFile)), "", "", words))
+		return
+	}
 	r.Body = http.MaxBytesReader(w, slowBody{r.Body, http.NewResponseController(w), time.Now().Add(sendLimit)}, maxBody)
 	o, ok := s.find(w, r, l)
 	if !ok {
