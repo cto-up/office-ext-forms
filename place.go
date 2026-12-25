@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -123,7 +122,9 @@ func (s *service) placeOf(ctx context.Context, installation, team string) (place
 
 // brand is how an organization shows itself to who is not signed in.
 type brand struct {
-	Name     string
+	Name string
+	// Public is where the links to forms start, on the organization's address.
+	Public   string
 	Logo     []byte
 	LogoType string
 }
@@ -131,24 +132,12 @@ type brand struct {
 // brandOf never fails: a page without a logo is better than none.
 func (s *service) brandOf(ctx context.Context, in officeext.Installation) brand {
 	b, err := s.brands.get(ctx, in.ID, "", func(ctx context.Context) (brand, error) {
-		raw, err := s.fetch(ctx, in.OfficeURL+"/public-api/v1/tenant", 64<<10)
-		var org struct {
-			Name    string `json:"name"`
-			Profile struct {
-				DisplayName string `json:"displayName"`
-			} `json:"profile"`
-		}
-		if err == nil {
-			err = json.Unmarshal(raw, &org)
-		}
+		org, err := in.Office.Organization(ctx)
 		if err != nil {
 			return brand{}, err
 		}
-		b := brand{Name: oneLine(org.Profile.DisplayName, maxOrgName)}
-		if b.Name == "" {
-			b.Name = oneLine(org.Name, maxOrgName)
-		}
-		if logo, err := s.fetch(ctx, in.OfficeURL+"/public-api/v1/tenant/pictures/logo", maxLogo); err == nil {
+		b := brand{Name: oneLine(org.Name, maxOrgName), Public: org.PublicAddress}
+		if logo, err := s.fetch(ctx, org.Logo, maxLogo); err == nil {
 			if kind := http.DetectContentType(logo); slices.Contains([]string{"image/png", "image/jpeg", "image/webp", "image/gif"}, kind) {
 				b.Logo, b.LogoType = logo, kind
 			}

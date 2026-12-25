@@ -129,7 +129,9 @@ func (s *service) give(ctx context.Context, in officeext.Installation, run offic
 		out.Fields = append(out.Fields, askableField{on.Key, on.Label, on.Kind, html})
 	}
 	if f.ID != "" {
-		out.Address = s.address + publicPath + f.ID
+		if public := s.brandOf(ctx, in).Public; public != "" {
+			out.Address = public + f.ID
+		}
 		if out.Counts, err = s.db.counts(ctx, f); err != nil {
 			return "", err
 		}

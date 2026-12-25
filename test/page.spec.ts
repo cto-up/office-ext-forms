@@ -22,7 +22,7 @@ const saved = (more: Partial<OpenForm> = {}, form: Partial<Form> = {}): OpenForm
     questions: [{ key: "need", label: "Need", required: true }],
     ...form,
   },
-  address: "https://forms.example/f/f1",
+  address: "https://acme.office.example/go/forms/f1",
   fields: ["need", "budget"].map((key) => ({
     key,
     label: key,

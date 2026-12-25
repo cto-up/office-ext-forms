@@ -18,7 +18,8 @@
   "service": {
     "run": { "ours": "https://ctoup-forms.ext.404ville.com" },
     "access": { "cards": "delete" },
-    "keeps": true
+    "keeps": true,
+    "public": { "name": "forms" }
   },
   "apps": ["ctoup_forms_page"],
   "pages": [{ "key": "forms", "app": "ctoup_forms_page", "icon": "list_checks", "label": { "en": "Forms", "fr": "Formulaires" } }],

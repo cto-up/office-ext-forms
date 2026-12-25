@@ -13,7 +13,6 @@ services:
       OFFICE_URL: ${OFFICE_URL:?the Offices it answers, such as https://*.office.example}
       DATABASE_URL: ${DATABASE_URL:?its own role, on the database extensions}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?64 hexadecimal digits}
-      PUBLIC_URL: ${PUBLIC_URL:?its own https address, where the forms are given out}
     mem_limit: 256m
     memswap_limit: 256m
     read_only: true

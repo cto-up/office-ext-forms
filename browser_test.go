@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	officeext "github.com/cto-up/office-ext-go"
 	"github.com/cto-up/office-ext-go/officeexttest"
 )
 
@@ -23,7 +24,6 @@ func TestForTheBrowser(t *testing.T) {
 	}
 	r := newRig(t)
 	at := "127.0.0.1:" + port
-	r.x.address = "http://" + at
 	r.office.Speaks("zoe", "fr")
 	var gone sync.Map
 	r.office.Answer("office_delete_item", func(args json.RawMessage) (any, error) {
@@ -37,7 +37,14 @@ func TestForTheBrowser(t *testing.T) {
 	go func() { _ = r.x.Work(ctx, r.all) }()
 
 	mux := http.NewServeMux()
-	mux.Handle(publicPath, r.x.visitors())
+	public := "/public/" + r.in.ID
+	mux.Handle(public+"/", http.StripPrefix(public, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r.x.ServePublic(w, req, officeext.Installation{ID: r.in.ID})
+	})))
+	// As Office does.
+	mux.HandleFunc("GET /go/forms/{form}", func(w http.ResponseWriter, req *http.Request) {
+		http.Redirect(w, req, public+"/"+req.PathValue("form"), http.StatusFound)
+	})
 	mux.HandleFunc("GET /ready", func(http.ResponseWriter, *http.Request) {})
 	mux.HandleFunc("POST /run", func(w http.ResponseWriter, req *http.Request) {
 		var a struct {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -11,10 +12,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	officeext "github.com/cto-up/office-ext-go"
 )
 
 const (
-	publicPath = "/f/"
 	// maxSent is a whole answer as a browser sends it, over what a form takes:
 	// a text that is too long comes back to whoever typed it.
 	maxSent  = 1 << 20
@@ -22,17 +24,46 @@ const (
 	markLast = 7 * 24 * time.Hour
 )
 
-// visitors are the routes of people who are not signed in.
-func (s *service) visitors() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /f/{form}", s.show)
-	mux.HandleFunc("POST /f/{form}", s.receive)
-	mux.HandleFunc("GET /f/{form}/sent", s.sent)
-	mux.HandleFunc("GET /f/{form}/logo", s.logo)
-	mux.HandleFunc("/f/", func(w http.ResponseWriter, r *http.Request) {
+// link is the address a visitor opened: a form of one organization.
+type link struct {
+	in officeext.Installation
+	id string
+}
+
+// path is that of the form, on this service's own address.
+func (l link) path() string { return "/public/" + l.in.ID + "/" + l.id }
+
+// ServePublic answers people who are not signed in.
+func (s *service) ServePublic(w http.ResponseWriter, r *http.Request, in officeext.Installation) {
+	id, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	l, method := link{in, id}, r.Method
+	if method == http.MethodHead {
+		method = http.MethodGet
+	}
+	switch method + " " + rest {
+	case "GET ":
+		s.show(w, r, l)
+	case "POST ":
+		s.receive(w, r, l)
+	case "GET sent":
+		s.sent(w, r, l)
+	case "GET logo":
+		s.logo(w, r, l)
+	default:
 		s.answer(w, http.StatusNotFound, closedView(spoken(r.Header.Get("Accept-Language")), "", ""))
-	})
-	return mux
+	}
+}
+
+// formAt is the form of a link, which opens those of its own organization only.
+func (s *service) formAt(ctx context.Context, l link) (form, error) {
+	if len(l.id) > maxID {
+		return form{}, errNoForm
+	}
+	f, err := s.db.public(ctx, l.id)
+	if err == nil && f.installation != l.in.ID {
+		return form{}, errNoForm
+	}
+	return f, err
 }
 
 func closedView(w words, org string, logo template.URL) pageView {
@@ -77,18 +108,14 @@ func (o opened) drawing() drawing {
 }
 
 // find answers for itself, and false, when there is no form to show.
-func (s *service) find(w http.ResponseWriter, r *http.Request) (opened, bool) {
+func (s *service) find(w http.ResponseWriter, r *http.Request, l link) (opened, bool) {
 	o := opened{w: spoken(r.Header.Get("Accept-Language"))}
-	id := r.PathValue("form")
-	var err error = errNoForm
-	if len(id) <= maxID {
-		o.form, err = s.db.public(r.Context(), id)
-	}
-	if err == nil {
+	var err error
+	if o.form, err = s.formAt(r.Context(), l); err == nil {
 		if o.place, err = s.placeOf(r.Context(), o.form.installation, o.form.team); err == nil && o.place.in.ID != "" {
 			o.brand = s.brandOf(r.Context(), o.place.in)
 			if o.brand.Logo != nil {
-				o.logo = template.URL(publicPath + o.form.ID + "/logo")
+				o.logo = template.URL(l.path() + "/logo")
 			}
 		}
 	}
@@ -105,22 +132,22 @@ func (s *service) find(w http.ResponseWriter, r *http.Request) (opened, bool) {
 	return o, true
 }
 
-func (s *service) show(w http.ResponseWriter, r *http.Request) {
-	if o, ok := s.find(w, r); ok {
+func (s *service) show(w http.ResponseWriter, r *http.Request, l link) {
+	if o, ok := s.find(w, r, l); ok {
 		d := o.drawing()
 		d.token = s.mark(o.form.ID, time.Now())
 		s.answer(w, http.StatusOK, d.view())
 	}
 }
 
-func (s *service) sent(w http.ResponseWriter, r *http.Request) {
-	if o, ok := s.find(w, r); ok {
-		s.answer(w, http.StatusOK, sentView(o.form, o.brand.Name, o.logo, publicPath+o.form.ID, o.w))
+func (s *service) sent(w http.ResponseWriter, r *http.Request, l link) {
+	if o, ok := s.find(w, r, l); ok {
+		s.answer(w, http.StatusOK, sentView(o.form, o.brand.Name, o.logo, l.path(), o.w))
 	}
 }
 
-func (s *service) logo(w http.ResponseWriter, r *http.Request) {
-	f, err := s.db.public(r.Context(), r.PathValue("form"))
+func (s *service) logo(w http.ResponseWriter, r *http.Request, l link) {
+	f, err := s.formAt(r.Context(), l)
 	var p place
 	if err == nil {
 		p, err = s.placeOf(r.Context(), f.installation, f.team)
@@ -139,10 +166,10 @@ func (s *service) logo(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b.Logo)
 }
 
-func (s *service) receive(w http.ResponseWriter, r *http.Request) {
+func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxSent)
 	err := r.ParseForm()
-	o, ok := s.find(w, r)
+	o, ok := s.find(w, r, l)
 	if !ok {
 		return
 	}
@@ -169,7 +196,7 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case err == nil:
 				s.work()
-				http.Redirect(w, r, publicPath+o.form.ID+"/sent", http.StatusSeeOther)
+				http.Redirect(w, r, l.path()+"/sent", http.StatusSeeOther)
 				return
 			case !errors.As(err, &over):
 				s.log.Error("an answer was not kept", "error", err)

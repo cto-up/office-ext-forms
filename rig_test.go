@@ -86,12 +86,10 @@ type answers func(*http.Request) (*http.Response, error)
 
 func (a answers) RoundTrip(r *http.Request) (*http.Response, error) { return a(r) }
 
-// acme answers for the organization's public name and logo.
+// acme answers for the organization's logo.
 func acme(r *http.Request) (*http.Response, error) {
 	w := httptest.NewRecorder()
 	switch r.URL.Path {
-	case "/public-api/v1/tenant":
-		_, _ = io.WriteString(w, `{"name":"acme","profile":{"displayName":"Acme Garden"}}`)
 	case "/public-api/v1/tenant/pictures/logo":
 		_, _ = w.Write(png)
 	default:
@@ -148,7 +146,7 @@ func newRig(t *testing.T) *rig {
 	db, err := openStore(r.pg)
 	must(t, err)
 	logger := slog.New(slog.NewJSONHandler(r.logs, nil))
-	r.x = newService(db, logger, "https://forms.example", []byte(testKey))
+	r.x = newService(db, logger, []byte(testKey))
 	r.x.client.Transport = answers(acme)
 	r.x.places.ttl, r.x.minFill, r.x.retry = 0, 0, 0
 	hand := byHand{r.x, make(chan *officeext.Installations, 1)}
@@ -206,7 +204,7 @@ func (r *rig) visit(method, path string, typed url.Values, headers ...string) vi
 		req.Header.Set(headers[i], headers[i+1])
 	}
 	w := httptest.NewRecorder()
-	r.x.visitors().ServeHTTP(w, req)
+	r.x.ServePublic(w, req, officeext.Installation{ID: r.in.ID})
 	return visited{w, w.Body.String()}
 }
 
@@ -215,7 +213,7 @@ var tokenIn = regexp.MustCompile(`name="token" value="([^"]+)"`)
 // send answers the form as a browser does: what it was shown, and typed.
 func (r *rig) send(id string, typed url.Values, headers ...string) visited {
 	r.t.Helper()
-	shown := r.visit("GET", "/f/"+id, nil)
+	shown := r.visit("GET", "/"+id, nil)
 	m := tokenIn.FindStringSubmatch(shown.body)
 	if m == nil {
 		r.t.Fatalf("%d: no form is shown: %s", shown.Code, shown.body)
@@ -224,7 +222,7 @@ func (r *rig) send(id string, typed url.Values, headers ...string) visited {
 	for k, v := range typed {
 		all[k] = v
 	}
-	return r.visit("POST", "/f/"+id, all, headers...)
+	return r.visit("POST", "/"+id, all, headers...)
 }
 
 // deliver makes the cards that wait.

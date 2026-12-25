@@ -38,8 +38,9 @@ On a server: `docker network create extensions`, `docker build -t forms .`, then
 | `OFFICE_URL` | The Offices it answers, separated by commas: `https://acme.office.example` or `https://*.office.example` |
 | `DATABASE_URL` | Its own role |
 | `ENCRYPTION_KEY` | 64 hexadecimal digits. Keep it: it also signs the hashes of who sent |
-| `PUBLIC_URL` | Its own `https` address. A form is at `<PUBLIC_URL>/f/<form>` |
 | `PORT` | 8080 when empty |
+
+> Note: a form is given out at `/go/forms/<form>` on the address of the organization, and Office sends the visitor here.
 
 > Note: the web server before it must set `X-Real-IP` itself: the ceiling of a network counts on it.
 

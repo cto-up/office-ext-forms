@@ -23,9 +23,8 @@ const (
 
 // service is the extension.
 type service struct {
-	db      *store
-	log     *slog.Logger
-	address string
+	db  *store
+	log *slog.Logger
 	// key makes the hashes and the marks of this file's sign.
 	key    []byte
 	client *http.Client
@@ -40,13 +39,13 @@ type service struct {
 	minFill time.Duration
 }
 
-func newService(db *store, log *slog.Logger, address string, key []byte) *service {
+func newService(db *store, log *slog.Logger, key []byte) *service {
 	if len(key) == 0 {
 		key = make([]byte, sha256.Size)
 		_, _ = rand.Read(key)
 	}
 	return &service{
-		db: db, log: log, address: address, key: key,
+		db: db, log: log, key: key,
 		client: &http.Client{Timeout: brandLimit, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		places: newCache[place](30 * time.Second), brands: newCache[brand](10 * time.Minute),
 		wake: make(chan struct{}, 1), every: 5 * time.Second, retry: 5 * time.Second, minFill: 2 * time.Second,

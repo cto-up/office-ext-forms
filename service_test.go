@@ -4,14 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
-	officeext "github.com/cto-up/office-ext-go"
 	"github.com/cto-up/office-ext-go/officeexttest"
 )
 
@@ -24,21 +22,21 @@ var leaTyped = url.Values{
 func TestAnAnswerBecomesACard(t *testing.T) {
 	r := newRig(t)
 	f := r.made(everyQuestion...)
-	if f.Address != "https://forms.example/f/"+f.Form.ID || len(f.Form.ID) < 26 {
+	if !strings.HasSuffix(f.Address, "/go/forms/"+f.Form.ID) || len(f.Form.ID) < 26 {
 		t.Fatal(f.Address)
 	}
-	shown := r.visit("GET", "/f/"+f.Form.ID, nil)
-	has(t, "the public page", shown.body, "Ask for a garden", "Acme Garden", "/logo", "Tell us.\nWe call back.", "What you need", "New garden", "Your email address", "Send")
+	shown := r.visit("GET", "/"+f.Form.ID, nil)
+	has(t, "the public page", shown.body, "Ask for a garden", "Test", "/logo", "Tell us.\nWe call back.", "What you need", "New garden", "Your email address", "Send")
 	hasNot(t, "the public page", shown.body, "Who follows", "Score", "From (not checked)")
-	if logo := r.visit("GET", "/f/"+f.Form.ID+"/logo", nil); logo.Code != 200 || logo.Header().Get("Content-Type") != "image/png" {
+	if logo := r.visit("GET", "/"+f.Form.ID+"/logo", nil); logo.Code != 200 || logo.Header().Get("Content-Type") != "image/png" {
 		t.Error("the logo:", logo.Code)
 	}
 
 	sent := r.send(f.Form.ID, leaTyped)
-	if sent.Code != http.StatusSeeOther || sent.Header().Get("Location") != "/f/"+f.Form.ID+"/sent" {
+	if sent.Code != http.StatusSeeOther || sent.Header().Get("Location") != "/public/"+r.in.ID+"/"+f.Form.ID+"/sent" {
 		t.Fatal(sent.Code, sent.body)
 	}
-	has(t, "the page after", r.visit("GET", sent.Header().Get("Location"), nil).body, "Your answers are sent", "We call you on Monday.")
+	has(t, "the page after", r.visit("GET", strings.TrimPrefix(sent.Header().Get("Location"), "/public/"+r.in.ID), nil).body, "Your answers are sent", "We call you on Monday.")
 	r.deliver()
 	cards := r.office.Cards()
 	if len(cards) != 1 {
@@ -70,10 +68,10 @@ func TestAnAnswerBecomesACard(t *testing.T) {
 func TestTheSameAnswerTwiceIsOneCard(t *testing.T) {
 	r := newRig(t)
 	id := r.made(question{Key: "need"}).Form.ID
-	token := tokenIn.FindStringSubmatch(r.visit("GET", "/f/"+id, nil).body)[1]
+	token := tokenIn.FindStringSubmatch(r.visit("GET", "/"+id, nil).body)[1]
 	typed := url.Values{inputToken: {token}, inputEmail: {lea}}
 	for range 2 {
-		if sent := r.visit("POST", "/f/"+id, typed); sent.Code != http.StatusSeeOther {
+		if sent := r.visit("POST", "/"+id, typed); sent.Code != http.StatusSeeOther {
 			t.Fatal(sent.Code)
 		}
 	}
@@ -221,6 +219,7 @@ func TestCeilings(t *testing.T) {
 	// Another organization has its own.
 	second := r.office.Install(nil)
 	f := dataOf[openForm](t, second.RunOnPage(ana, team, "ctoup_forms_save", typedForm(form{Title: "B"})))
+	r.in = second
 	if got := r.send(f.Form.ID, url.Values{inputEmail: {lea}}); got.Code != http.StatusSeeOther {
 		t.Error("it is stopped by the answers of another organization:", got.Code)
 	}
@@ -239,7 +238,7 @@ func TestRobots(t *testing.T) {
 		t.Helper()
 		typed.Set("q-need", "kept")
 		typed.Set(inputEmail, lea)
-		got := r.visit("POST", "/f/"+id, typed)
+		got := r.visit("POST", "/"+id, typed)
 		if got.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%s: %d", what, got.Code)
 			return
@@ -256,7 +255,7 @@ func TestRobots(t *testing.T) {
 	if n := r.count(`SELECT n FROM {prefix}_refused WHERE reason = 'robot'`); n != 6 {
 		t.Errorf("%d are counted", n)
 	}
-	if got := r.visit("POST", "/f/"+id, url.Values{inputToken: {r.x.mark(id, time.Now().Add(-61*time.Minute))}, inputEmail: {lea}}); got.Code != http.StatusSeeOther {
+	if got := r.visit("POST", "/"+id, url.Values{inputToken: {r.x.mark(id, time.Now().Add(-61*time.Minute))}, inputEmail: {lea}}); got.Code != http.StatusSeeOther {
 		t.Error("a person is stopped:", got.Code)
 	}
 }
@@ -276,7 +275,7 @@ func TestTheFormFollowsTheBoard(t *testing.T) {
 	id := r.made(question{Key: "need", Required: true}, question{Key: "kind"}).Form.ID
 	now := []field{{Key: "kind", Label: "Sort of work", Kind: kindChoice, Choices: []choice{{"pool", "Pool"}}}, {Key: fieldMessage, Label: "Message", Kind: kindText}}
 	r.board.Store(&now)
-	page := r.visit("GET", "/f/"+id, nil).body
+	page := r.visit("GET", "/"+id, nil).body
 	has(t, "the public page", page, "Sort of work", "Pool")
 	hasNot(t, "the public page", page, "What you need", "New garden")
 	if got := r.send(id, url.Values{"q-kind": {"pool"}, inputEmail: {lea}}); got.Code != http.StatusSeeOther {
@@ -293,21 +292,21 @@ func TestAFormClosesWithTheExtension(t *testing.T) {
 	id := r.made(question{Key: "need"}).Form.ID
 	closed := func(when string) {
 		t.Helper()
-		if got := r.visit("GET", "/f/"+id, nil); got.Code != http.StatusNotFound || !strings.Contains(got.body, "This form is closed") {
+		if got := r.visit("GET", "/"+id, nil); got.Code != http.StatusNotFound || !strings.Contains(got.body, "This form is closed") {
 			t.Error(when, got.Code)
 		}
 	}
 	r.in.Off()
 	closed("off")
 	r.in.On()
-	if got := r.visit("GET", "/f/"+id, nil); got.Code != 200 {
+	if got := r.visit("GET", "/"+id, nil); got.Code != 200 {
 		t.Error("on again:", got.Code)
 	}
 	r.office.Answer("office_list_board_columns", func(json.RawMessage) (any, error) { return nil, errors.New("not_team_member: no") })
 	closed("not in the team any more")
 	r.in.Remove()
 	closed("removed")
-	if got := r.visit("GET", "/f/nothing", nil); got.Code != http.StatusNotFound {
+	if got := r.visit("GET", "/nothing", nil); got.Code != http.StatusNotFound {
 		t.Error(got.Code)
 	}
 }
@@ -320,7 +319,7 @@ func TestAFormIsShownWhileOfficeDoesNotAnswer(t *testing.T) {
 		t.Error("an answer is not taken:", got.Code)
 	}
 	r.x.places.forget(r.in.ID)
-	if got := r.visit("GET", "/f/"+id, nil); got.Code != http.StatusServiceUnavailable || got.Header().Get("Retry-After") == "" {
+	if got := r.visit("GET", "/"+id, nil); got.Code != http.StatusServiceUnavailable || got.Header().Get("Retry-After") == "" {
 		t.Error("nothing is known of the board:", got.Code)
 	}
 	r.office.Up()
@@ -439,11 +438,14 @@ func TestANewFormAsksForAMessage(t *testing.T) {
 func TestEraseAndUsage(t *testing.T) {
 	r := newRig(t)
 	other := r.office.Install(nil)
-	for _, in := range []*officeexttest.Installation{r.in, other} {
+	first := r.in
+	for _, in := range []*officeexttest.Installation{first, other} {
+		r.in = in
 		id := dataOf[openForm](t, in.RunOnPage(ana, team, "ctoup_forms_save", typedForm(form{Title: "A"}))).Form.ID
 		r.send(id, url.Values{inputEmail: {lea}})
-		r.visit("POST", "/f/"+id, url.Values{})
+		r.visit("POST", "/"+id, url.Values{})
 	}
+	r.in = first
 	r.deliver()
 	if u := r.in.Usage(); u["forms"] != 1 || u["answers"] != 1 {
 		t.Error(u)
@@ -467,52 +469,27 @@ func TestThePublicPageIsLight(t *testing.T) {
 	}
 	r.board.Store(&fields)
 	id := r.made(qs...).Form.ID
-	if n := r.visit("GET", "/f/"+id, nil).Body.Len(); n > 100_000 {
+	if n := r.visit("GET", "/"+id, nil).Body.Len(); n > 100_000 {
 		t.Errorf("%d bytes", n)
 	}
 }
 
-// The service answers visitors and Office on one port, and makes cards by itself.
-func TestServe(t *testing.T) {
-	pg := openPostgres(t)
-	cfg := officeext.Config{Manifest: manifest, Store: pg, Offices: []string{"http://localhost:1"}, Address: "127.0.0.1:0", Development: true}
-	address, err := publicAddress(officeext.Config{Address: ":7112", Development: true})
-	if err != nil || address != "http://localhost:7112" {
-		t.Error(address, err)
+// A visitor reaches the form through the kit, at the address of its organization only.
+func TestAFormIsOfOneOrganization(t *testing.T) {
+	r := newRig(t)
+	other := r.office.Install(nil)
+	id := r.made(question{Key: "need"}).Form.ID
+	if status, page := r.in.Visit("GET", id, nil); status != http.StatusOK || !strings.Contains(page, "Ask for a garden") {
+		t.Errorf("%d %s", status, page)
 	}
-	for _, wrong := range []string{"", "http://forms.example", "https://forms.example/x"} {
-		if _, err := publicAddress(officeext.Config{PublicURL: wrong}); err == nil {
-			t.Errorf("%q is taken", wrong)
+	for _, path := range []string{id, id + "/sent"} {
+		if status, page := other.Visit("GET", path, nil); status != http.StatusNotFound || strings.Contains(page, "Ask for a garden") {
+			t.Errorf("%s at another organization's address: %d", path, status)
 		}
 	}
-	db, err := openStore(pg)
-	must(t, err)
-	out := &logs{}
-	s := newService(db, slog.New(slog.NewJSONHandler(out, nil)), address, nil)
-	cfg.Logger = s.log
-	ctx, stop := context.WithCancel(context.Background())
-	ended := make(chan error, 1)
-	go func() { ended <- serve(ctx, cfg, s) }()
-	var at string
-	eventually(t, "it listens", func() bool {
-		for line := range strings.Lines(out.String()) {
-			var l struct{ Msg, Address string }
-			if json.Unmarshal([]byte(line), &l) == nil && l.Msg == "listening to visitors" {
-				at = "http://" + l.Address
-			}
-		}
-		return at != ""
-	})
-	for path, want := range map[string]int{"/healthz": 200, "/f/none": 404, "/other": 404} {
-		res, err := http.Get(at + path)
-		must(t, err)
-		_ = res.Body.Close()
-		if res.StatusCode != want {
-			t.Errorf("%s: %d", path, res.StatusCode)
-		}
+	if status, _ := other.Visit("GET", id+"/logo", nil); status != http.StatusNotFound {
+		t.Error("its logo too:", status)
 	}
-	stop()
-	must(t, <-ended)
 }
 
 func TestWork(t *testing.T) {

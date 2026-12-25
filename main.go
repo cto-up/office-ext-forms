@@ -39,9 +39,5 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	address, err := publicAddress(cfg)
-	if err != nil {
-		return err
-	}
-	return serve(ctx, cfg, newService(db, log, address, []byte(os.Getenv("ENCRYPTION_KEY"))))
+	return officeext.Serve(ctx, cfg, newService(db, log, []byte(os.Getenv("ENCRYPTION_KEY"))))
 }

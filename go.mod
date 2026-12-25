@@ -3,7 +3,7 @@ module github.com/cto-up/office-ext-forms
 go 1.26.2
 
 require (
-	github.com/cto-up/office-ext-go v0.2.1-0.20261225175156-16c65cf1210f
+	github.com/cto-up/office-ext-go v0.2.2-0.20261225223256-356bbf6be9a2
 	github.com/jackc/pgx/v5 v5.10.0
 	golang.org/x/sync v0.22.0
 )

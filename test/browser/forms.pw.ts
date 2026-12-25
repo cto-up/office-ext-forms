@@ -22,6 +22,9 @@ async function cards(page: Page) {
   }[];
 }
 
+/** The path of a link: this test's service sends it on, as Office does. */
+const here = (address: string) => new URL(address).pathname;
+
 async function made(page: Page, title: string, questions = ["need", "kind"]) {
   const res = await page.request.post("/run", {
     data: {
@@ -37,7 +40,8 @@ async function made(page: Page, title: string, questions = ["need", "kind"]) {
       },
     },
   });
-  return (await res.json()).data as { form: { id: string }; address: string };
+  const data = (await res.json()).data as { form: { id: string }; address: string };
+  return { ...data, address: here(data.address) };
 }
 
 async function violations(page: Page) {
@@ -60,7 +64,7 @@ test("a form made in Office is tried, shared, and answered: a card each time", a
   await app.getByLabel("Title").fill("Ask for a garden");
   const preview = app.getByRole("complementary", { name: "What people see" });
   await expect(preview.getByRole("heading", { name: "Ask for a garden" })).toBeVisible();
-  await expect(preview.getByText("Acme Garden", { exact: true })).toBeVisible();
+  await expect(preview.getByText("Test", { exact: true })).toBeVisible();
   await app.getByRole("button", { name: "Add the question “What you need”" }).click();
   await app.getByRole("button", { name: "Remove “Message”" }).click();
   await expect(preview.getByLabel("Message")).toHaveCount(0);
@@ -88,8 +92,8 @@ test("a form made in Office is tried, shared, and answered: a card each time", a
 
   const visitor = await context.newPage();
   await visitor.setViewportSize(PHONE);
-  await visitor.goto(address);
-  await expect(visitor).toHaveTitle("Ask for a garden – Acme Garden");
+  await visitor.goto(here(address));
+  await expect(visitor).toHaveTitle("Ask for a garden – Test");
   await visitor.getByLabel(/What you need/).fill("A bench");
   const theirs = email();
   await visitor.getByLabel("Your email address").fill(theirs);
