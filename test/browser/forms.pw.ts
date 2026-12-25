@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { en as enWords, fr as frWords } from "../../panel/src/words";
 import { openForms } from "./office-page";
 
 const axe = readFileSync(
@@ -18,6 +19,7 @@ async function cards(page: Page) {
     id: string;
     title: string;
     need?: string;
+    text: string;
     from: string;
   }[];
 }
@@ -25,23 +27,53 @@ async function cards(page: Page) {
 /** The path of a link: this test's service sends it on, as Office does. */
 const here = (address: string) => new URL(address).pathname;
 
-async function made(page: Page, title: string, questions = ["need", "kind"]) {
+async function madeWith(page: Page, title: string, questions: object[], person = "ana") {
   const res = await page.request.post("/run", {
     data: {
-      person: "ana",
+      person,
       command: "ctoup_forms_save",
       input: {
-        form: JSON.stringify({
+        change: JSON.stringify({
           title,
-          intro: "Tell us what you need. We call you back within two days.",
+          intro: person === "zoe" ? "Dites-nous ce qu'il vous faut. Nous rappelons sous deux jours." : "Tell us what you need. We call you back within two days.",
           thanks: "We call you on Monday.",
-          questions: questions.map((key) => ({ key, required: true })),
+          questions,
         }),
       },
     },
   });
-  const data = (await res.json()).data as { form: { id: string }; address: string };
+  const { data, sentence } = (await res.json()) as { sentence: string; data?: { form: { id: string }; address: string } };
+  if (!data) throw new Error(sentence);
   return { ...data, address: here(data.address) };
+}
+
+/** A form that asks fields of the board. */
+const made = (page: Page, title: string, fields = ["need", "kind"]) =>
+  madeWith(page, title, fields.map((field) => ({ id: field, kind: "field", field, required: true })));
+
+/** A form with a question of each kind. */
+async function everyKind(page: Page, fr = false) {
+  const t = (en: string, french: string) => (fr ? french : en);
+  const list = (...all: string[]) => all.map((label, i) => ({ key: `c${i}`, label }));
+  const days = list(t("Monday", "Lundi"), t("Tuesday", "Mardi"), t("Wednesday", "Mercredi"));
+  const questions = [
+    { id: "short", kind: "short", label: t("Your name", "Votre nom"), required: true },
+    { id: "long", kind: "long", label: t("What do you need?", "De quoi avez-vous besoin ?"), help: t("The more you say, the faster we answer.", "Plus vous en dites, plus vite nous répondons.") },
+    { id: "part", kind: "title", label: t("How to reach you", "Comment vous joindre"), help: t("Only for this request.", "Seulement pour cette demande.") },
+    { id: "phone", kind: "phone", label: t("Your phone", "Votre téléphone") },
+    { id: "link", kind: "link", label: t("Your website", "Votre site web") },
+    { id: "number", kind: "number", label: t("How many people?", "Combien de personnes ?"), min: 1, max: 20, required: true },
+    { id: "date", kind: "date", label: t("Which day?", "Quel jour ?") },
+    { id: "time", kind: "time", label: t("At what time?", "À quelle heure ?") },
+    { id: "choice", kind: "choice", label: t("Is it urgent?", "Est-ce urgent ?"), choices: list(t("Yes", "Oui"), t("No", "Non")), required: true },
+    { id: "choices", kind: "choices", label: t("Which days suit you?", "Quels jours vous conviennent ?"), choices: days, max: 2 },
+    { id: "list", kind: "list", label: t("Your town", "Votre ville"), choices: list("Lyon", "Nantes", "Lille") },
+    { id: "scale", kind: "scale", label: t("How easy was it?", "Était-ce facile ?"), min: 0, max: 10, low: t("Hard", "Difficile"), high: t("Easy", "Facile"), required: true },
+    { id: "ranking", kind: "ranking", label: t("What matters most?", "Qu'est-ce qui compte le plus ?"), choices: list(t("Price", "Le prix"), t("Speed", "La vitesse"), t("Care", "Le soin")) },
+    { id: "grid", kind: "grid", label: t("When are you there?", "Quand êtes-vous là ?"), rows: days, choices: list(t("Morning", "Matin"), t("Afternoon", "Après-midi"), t("Never", "Jamais")), required: true },
+    { id: "field", kind: "field", field: "kind" },
+  ];
+  return madeWith(page, t("Ask for a garden", "Demander un jardin"), questions, fr ? "zoe" : "ana");
 }
 
 async function violations(page: Page) {
@@ -54,6 +86,21 @@ async function violations(page: Page) {
   });
 }
 
+/** The questions, as they are in the editor. */
+const labels = (app: FrameLocator) =>
+  app.getByRole("textbox", { name: "Question", exact: true }).evaluateAll((all) => all.map((e) => (e as HTMLTextAreaElement).value));
+
+/** What is wrong for WCAG in the page Forms. */
+async function wrongIn(page: Page) {
+  const frame = page.frames()[1];
+  await frame.evaluate(axe);
+  return frame.evaluate(async () =>
+    (await (window as any).axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] })).violations.map(
+      (v: any) => `${v.id}: ${v.nodes.map((n: any) => n.html).join(" ")}`
+    )
+  );
+}
+
 test("a form made in Office is tried, shared, and answered: a card each time", async ({
   page,
   context,
@@ -61,47 +108,192 @@ test("a form made in Office is tried, shared, and answered: a card each time", a
   const before = (await cards(page)).length;
   const app = await openForms(page);
   await app.getByRole("button", { name: "New form" }).click();
-  await app.getByLabel("Title").fill("Ask for a garden");
-  const preview = app.getByRole("complementary", { name: "What people see" });
-  await expect(preview.getByRole("heading", { name: "Ask for a garden" })).toBeVisible();
-  await expect(preview.getByText("Test", { exact: true })).toBeVisible();
-  await app.getByRole("button", { name: "Add the question “What you need”" }).click();
-  await app.getByRole("button", { name: "Remove “Message”" }).click();
-  await expect(preview.getByLabel("Message")).toHaveCount(0);
+  await app.getByLabel("Type your first question").fill("What do you need?");
+  await page.keyboard.press("Enter");
+  const title = app.getByRole("textbox", { name: "Title", exact: true });
+  await expect(title).toBeFocused();
+  await page.keyboard.type("Ask for a garden");
+
+  await app.getByRole("textbox", { name: "Question" }).click();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("What is your email?");
+  await expect(app.getByRole("combobox", { name: /Kind of answer/ })).toHaveValue("email");
+  await expect(app.getByRole("checkbox", { name: "You answer them at this address" })).toBeChecked();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("How big is it?");
+  await app.getByRole("combobox", { name: "Kind of answer", exact: true }).selectOption({ label: "Short text" });
 
   await app.getByRole("button", { name: "Try it" }).click();
-  await expect(preview.getByLabel(/What you need/)).toBeFocused();
-  await preview.getByLabel(/What you need/).fill("Three trees");
-  await preview.getByRole("button", { name: "Send" }).click();
-  await expect(preview.getByText("Type your email address, so that")).toBeVisible();
-  await expect(preview.getByLabel("Your email address")).toBeFocused();
-  await expect(preview.getByLabel(/What you need/)).toHaveValue("Three trees");
+  await expect(app.getByRole("textbox", { name: /What do you need/ })).toBeFocused();
+  await app.getByRole("textbox", { name: /What do you need/ }).fill("Three trees");
+  await app.getByRole("button", { name: "Send" }).click();
+  await expect(app.getByText("Type your email address, so that")).toBeVisible();
+  const address = app.locator('input[type="email"]');
+  await expect(address).toBeFocused();
+  await expect(app.getByRole("textbox", { name: /What do you need/ })).toHaveValue("Three trees");
   const mine = email();
-  await preview.getByLabel("Your email address").fill(mine);
-  await preview.getByRole("button", { name: "Send" }).click();
-  await expect(preview.getByText(`Test: Ask for a garden: ${mine}`)).toBeVisible();
-  await expect(preview.getByText("Your answers are sent")).toBeVisible();
+  await address.fill(mine);
+  await page.keyboard.press("Enter");
+  await expect(app.getByText(`Test: Ask for a garden: ${mine}`)).toBeVisible();
+  await expect(app.getByRole("heading", { name: "Your answers are sent" })).toBeVisible();
   expect(await cards(page)).toHaveLength(before + 1);
-  await preview.getByRole("button", { name: "Delete it" }).click();
+  await app.getByRole("button", { name: "Delete it" }).click();
   await expect(app.getByText("Test card deleted")).toBeVisible();
   expect(await cards(page)).toHaveLength(before);
 
-  const address = await app.getByLabel("Address to share").inputValue();
-  await app.getByRole("button", { name: "Copy" }).click();
-  await expect(app.getByText("Address copied")).toBeVisible();
+  await app.getByRole("button", { name: "Share" }).click();
+  await expect(app.getByText("Link copied")).toBeVisible();
+  await expect(app.getByRole("img", { name: "QR code of the link" })).toBeVisible();
+  const link = await app.getByLabel("Link to the form").inputValue();
 
   const visitor = await context.newPage();
   await visitor.setViewportSize(PHONE);
-  await visitor.goto(here(address));
+  await visitor.goto(here(link));
   await expect(visitor).toHaveTitle("Ask for a garden – Test");
-  await visitor.getByLabel(/What you need/).fill("A bench");
+  await visitor.getByLabel(/What do you need/).fill("A bench");
   const theirs = email();
-  await visitor.getByLabel("Your email address").fill(theirs);
+  await visitor.getByLabel(/What is your email/).fill(theirs);
   await visitor.getByRole("button", { name: "Send" }).click();
   await expect(visitor.getByRole("heading", { name: "Your answers are sent" })).toBeFocused();
   await expect
     .poll(async () => (await cards(page)).find((c) => c.from === theirs))
-    .toMatchObject({ title: `Ask for a garden: ${theirs}`, need: "A bench" });
+    .toMatchObject({ title: `Ask for a garden: ${theirs}`, text: expect.stringContaining("A bench") });
+});
+
+const three = (page: Page) =>
+  madeWith(page, "Order", ["One", "Two", "Three"].map((label) => ({ id: label.toLowerCase(), kind: "short", label })));
+
+test("questions move with the keyboard, and it is said", async ({ page }) => {
+  const { form } = await three(page);
+  const app = await openForms(page, { path: form.id });
+  await app.getByRole("textbox", { name: "Question", exact: true }).first().focus();
+  const down = app.getByRole("button", { name: "Move down" });
+  await down.focus();
+  await page.keyboard.press("Enter");
+  await expect(app.getByText("“One” is now 2 of 3")).toBeAttached();
+  await expect(down).toBeFocused();
+  await page.keyboard.press("Enter");
+  expect(await labels(app)).toEqual(["Two", "Three", "One"]);
+  await page.keyboard.press("Enter");
+  expect(await labels(app)).toEqual(["Two", "Three", "One"]);
+});
+
+test("questions move with a drag, and stay with Escape", async ({ page }) => {
+  const { form } = await three(page);
+  const app = await openForms(page, { path: form.id });
+  const handles = app.locator(".handle");
+  await expect(handles).toHaveCount(3);
+  const drag = async (from: number, to: number) => {
+    const a = (await handles.nth(from).boundingBox())!;
+    const b = (await app.locator("li[data-id]").nth(to).boundingBox())!;
+    await page.mouse.move(a.x + 20, a.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(a.x + 20, to < from ? b.y + 5 : b.y + b.height - 5, { steps: 5 });
+    await expect(app.locator("li:is(.before, .after)")).toHaveCount(1);
+  };
+  await drag(2, 0);
+  await page.mouse.up();
+  expect(await labels(app)).toEqual(["Three", "One", "Two"]);
+  await drag(0, 2);
+  await page.mouse.up();
+  expect(await labels(app)).toEqual(["One", "Two", "Three"]);
+  await drag(0, 1);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  expect(await labels(app)).toEqual(["One", "Two", "Three"]);
+});
+
+test("questions move with a finger", async ({ browser, baseURL, page, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium lets a test move a finger");
+  const { form } = await three(page);
+  const context = await browser.newContext({ baseURL, hasTouch: true, isMobile: true, viewport: PHONE });
+  const phone = await context.newPage();
+  const app = await openForms(phone, { path: form.id });
+  const handle = app.locator(".handle").first();
+  const a = (await handle.boundingBox())!;
+  expect(Math.min(a.width, a.height)).toBeGreaterThanOrEqual(44);
+  const b = (await app.locator("li[data-id]").nth(2).boundingBox())!;
+  const finger = await context.newCDPSession(phone);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+    finger.send("Input.dispatchTouchEvent", { type, touchPoints: y === undefined ? [] : [{ x: a.x + 20, y }] });
+  await touch("touchStart", a.y + 20);
+  for (const part of [0.3, 0.6, 1]) await touch("touchMove", a.y + 20 + (b.y + b.height - 5 - a.y - 20) * part);
+  await expect(app.locator("li.after")).toHaveCount(1);
+  await touch("touchEnd");
+  await expect.poll(() => labels(app)).toEqual(["Two", "Three", "One"]);
+  await context.close();
+});
+
+test("two people edit one form, and keep each other's questions", async ({ page, context }) => {
+  const { form } = await three(page);
+  const app = await openForms(page, { path: form.id });
+  const other = await context.newPage();
+  const theirs = await openForms(other, { person: "ben", path: form.id });
+  await app.getByRole("textbox", { name: "Question", exact: true }).nth(0).fill("One, by Ana");
+  await theirs.getByRole("button", { name: "Add a question" }).click();
+  await other.keyboard.type("Ben's");
+  await expect(theirs.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(app.getByText("Saved", { exact: true })).toBeVisible();
+  const all = ["One, by Ana", "Two", "Three", "Ben's"];
+  for (const [p, a] of [[page, app], [other, theirs]] as const) {
+    await p.evaluate(() => window.refresh());
+    await expect.poll(() => labels(a)).toEqual(all);
+  }
+});
+
+for (const width of [390, 1280])
+  for (const dark of [false, true])
+    test(`every kind of question is for everybody, ${width} ${dark ? "dark" : "light"}`, async ({ page, context }) => {
+      const { address, form } = await everyKind(page);
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
+      await page.goto(address);
+      expect(await violations(page)).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      await page.locator("[data-send]").click();
+      await expect(page.getByRole("alert")).toContainText("6 answers need a correction");
+      expect(await violations(page)).toEqual([]);
+
+      const office = await context.newPage();
+      await office.setViewportSize({ width, height: 844 });
+      const app = await openForms(office, { path: form.id, dark });
+      const questions = app.getByRole("textbox", { name: "Question", exact: true });
+      await expect(questions).toHaveCount(15);
+      for (const id of ["number", "choices", "scale", "grid"]) {
+        await app.locator(`[data-id="${id}"] textarea`).first().click();
+        await expect(app.locator(`[data-id="${id}"] .tools`)).toBeVisible();
+        expect(await wrongIn(office)).toEqual([]);
+      }
+      expect(await office.frames()[1].evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await app.getByRole("button", { name: "Share" }).click();
+      await expect(app.getByRole("dialog")).toBeVisible();
+      expect(await wrongIn(office)).toEqual([]);
+      await app.getByRole("button", { name: "Close" }).click();
+      await app.getByRole("button", { name: "All forms" }).click();
+      await app.getByRole("button", { name: "New form" }).click();
+      expect(await wrongIn(office)).toEqual([]);
+    });
+
+test("the answer to every kind of question is on the card", async ({ page }) => {
+  const { address } = await everyKind(page);
+  await page.goto(address);
+  await page.getByLabel("Your name").fill("Léa");
+  await page.getByLabel("How many people?").fill("4");
+  await page.getByLabel("Yes").check();
+  await page.getByRole("radio", { name: "10", exact: true }).check();
+  await page.getByLabel("Price").selectOption("2");
+  await page.getByLabel("Speed").selectOption("1");
+  await page.getByRole("combobox", { name: "Care" }).selectOption("3");
+  for (const day of ["Monday", "Tuesday", "Wednesday"])
+    await page.getByRole("group", { name: day }).or(page.getByRole("radiogroup", { name: day })).getByRole("radio", { name: "Morning" }).check();
+  const mine = email();
+  await page.getByLabel("Your email address").fill(mine);
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("heading", { name: "Your answers are sent" })).toBeVisible();
+  const card = async () => (await cards(page)).find((c) => c.from === mine)?.text ?? "";
+  await expect.poll(card).toContain("Your name\n> Léa");
+  const text = await card();
+  for (const said of ["How many people?\n> 4", "10 / 10", "Monday: Morning", "1. Speed"]) expect(text).toContain(said);
 });
 
 test("the public page works with a keyboard, says what to correct beside the question, and keeps what was typed", async ({
@@ -158,65 +350,87 @@ test("offline, nothing is sent and nothing is lost", async ({ page, context }) =
   await expect(page.getByRole("heading", { name: "Your answers are sent" })).toBeVisible();
 });
 
-test("the page Forms on a phone, in French, keeps what was not saved", async ({ page }) => {
+test("the page Forms on a phone, in French, keeps what Office does not take", async ({ page }) => {
   const { form } = await made(page, "Demander un jardin");
   await page.setViewportSize(PHONE);
   const app = await openForms(page, { person: "zoe", locale: "fr", path: form.id });
-  await app.getByLabel("Titre").fill("Demander un beau jardin");
-  await expect(app.getByText("Non enregistré")).toBeVisible();
+  const title = app.getByRole("textbox", { name: "Titre", exact: true });
+  await expect(title).toHaveValue("Demander un jardin");
+  await page.evaluate(() => (window.refusal = { code: "rate_limited", message: "Too many" }));
+  await title.fill("Demander un beau jardin");
   await expect.poll(() => page.evaluate(() => window.unsaved)).toBe(true);
-  const frame = page.frames()[1];
-  expect(await frame.evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width);
-  await app.getByRole("button", { name: "Tous les formulaires" }).click();
-  await app.getByRole("option", { name: /Demander un beau jardin.*Non enregistré/ }).click();
-  await expect(app.getByLabel("Titre")).toHaveValue("Demander un beau jardin");
-  await app.getByRole("button", { name: "Enregistrer", exact: true }).click();
-  await expect(app.getByText("Enregistré", { exact: true }).first()).toBeVisible();
+  await expect(app.getByText(frWords.notSavedYet)).toBeVisible();
+  await expect(app.getByRole("alert")).toContainText(frWords.stopped);
+  expect(await wrongIn(page)).toEqual([]);
+  expect(await page.frames()[1].evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width);
+  await app.getByRole("button", { name: frWords.back }).click();
+  await app.getByRole("option", { name: new RegExp(frWords.notSavedYet) }).click();
+  await expect(title).toHaveValue("Demander un beau jardin");
+  await page.evaluate(() => (window.refusal = undefined));
+  await app.getByRole("button", { name: frWords.saveNow }).click();
+  await expect(app.getByText(frWords.saved, { exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.unsaved)).toBe(false);
-  await frame.evaluate(axe);
-  const wrong = await frame.evaluate(async () =>
-    (await (window as any).axe.run()).violations
-      .filter((v: any) => ["serious", "critical"].includes(v.impact))
-      .map((v: any) => `${v.id}: ${v.nodes[0].html}`)
-  );
-  expect(wrong).toEqual([]);
 });
 
 // Pictures for a person to look at: SHOTS=<folder> npx playwright test -g pictures
-test("pictures", async ({ page, context }) => {
-  const to = process.env.SHOTS;
-  test.skip(!to, "SHOTS is not set");
-  const name = (what: string) => `${to}/${test.info().project.name}-${what}.png`;
-  const { address, form } = await made(page, "Ask for a garden", ["need", "budget", "by", "kind", "days", "terms"]);
-  for (const width of [390, 1280]) {
-    await page.setViewportSize({ width, height: 844 });
-    await page.goto(address);
-    await page.screenshot({ path: name(`public-${width}`), fullPage: true });
-    await page.getByLabel("Your email address").fill("lea@");
-    await page.getByRole("button", { name: "Send" }).click();
-    await expect(page.getByRole("alert")).toBeVisible();
-    await page.screenshot({ path: name(`public-errors-${width}`), fullPage: true });
-  }
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.goto(address);
-  await page.screenshot({ path: name("public-dark"), fullPage: true });
-  const office = await context.newPage();
-  await office.setViewportSize({ width: 1280, height: 1500 });
-  const app = await openForms(office, { path: form.id });
-  await expect(app.getByLabel("Title")).toBeVisible();
-  await office.screenshot({ path: name("page") });
-  await app.getByLabel("Title").fill("Ask for a new garden");
-  await app.getByRole("button", { name: "Try it" }).click();
-  const preview = app.getByRole("complementary");
-  await preview.getByLabel(/What you need/).fill("Three trees");
-  for (const l of ["Remove “Budget”", "Remove “For when”", "Remove “Days that suit you”"])
-    await app.getByRole("button", { name: l }).click();
-  await preview.getByLabel("New garden").check();
-  await preview.getByLabel(/I am the owner/).check();
-  await preview.getByLabel("Your email address").fill(email());
-  await app.getByRole("button", { name: "Send" }).click();
-  await expect(app.getByRole("button", { name: "Delete it" })).toBeVisible();
-  await office.screenshot({ path: name("page-tried") });
-  await office.setViewportSize({ width: 390, height: 2600 });
-  await office.screenshot({ path: name("page-390") });
-});
+const LOOKS = [
+  { width: 390, dark: false, locale: "en" },
+  { width: 1280, dark: false, locale: "fr" },
+  { width: 390, dark: true, locale: "fr" },
+  { width: 1280, dark: true, locale: "en" },
+] as const;
+for (const { width, dark, locale } of LOOKS)
+  test(`pictures ${width} ${dark ? "dark" : "light"} ${locale}`, async ({ page, context, browser, baseURL }) => {
+    const to = process.env.SHOTS;
+    test.skip(!to, "SHOTS is not set");
+    let nth = 0;
+    const shot = async (p: Page, what: string, fullPage = true) =>
+      p.screenshot({ path: `${to}/${test.info().project.name}-${width}-${dark ? "dark" : "light"}-${++nth}-${what}.png`, fullPage });
+    const fr = locale === "fr";
+    const w = fr ? frWords : enWords;
+    const { address, form } = await everyKind(page, fr);
+    const away = await browser.newContext({ baseURL, locale, colorScheme: dark ? "dark" : "light" });
+    const visitor = await away.newPage();
+    await visitor.setViewportSize({ width, height: 844 });
+    await visitor.goto(address);
+    await shot(visitor, "public");
+    await visitor.locator("[data-send]").click();
+    await expect(visitor.getByRole("alert")).toBeVisible();
+    await shot(visitor, "public-errors");
+    await away.close();
+
+    const person = fr ? "zoe" : "ana";
+    await page.setViewportSize({ width, height: width < 700 ? 844 : 900 });
+    const app = await openForms(page, { person, locale, dark });
+    await expect(app.getByRole("button", { name: w.newForm })).toBeVisible();
+    await shot(page, "list");
+    await app.getByRole("button", { name: w.newForm }).click();
+    await shot(page, "new");
+    await app.getByRole("button", { name: fr ? /Retour d'exp/ : /Feedback/ }).click();
+    await expect(app.getByText(w.saved, { exact: true })).toBeVisible();
+    await shot(page, "starter");
+    await app.getByRole("textbox", { name: w.question }).first().click();
+    await shot(page, "scale-open");
+    await app.getByRole("button", { name: w.add }).click();
+    await page.keyboard.type(fr ? "Quel est votre email ?" : "What is your email?");
+    await shot(page, "proposed");
+    await app.getByRole("button", { name: w.share }).click();
+    await expect(app.getByRole("dialog")).toBeVisible();
+    await shot(page, "share");
+    await app.getByRole("dialog").getByRole("button", { name: w.try }).click();
+    await expect(app.getByText(w.tryTitle)).toBeVisible();
+    await app.getByRole("radio", { name: "4" }).check();
+    await app.getByRole("textbox", { name: fr ? "Quel est votre email" : "What is your email" }).fill(email());
+    await app.locator("[data-send]").click();
+    await expect(app.getByText(w.testCard)).toBeVisible();
+    await shot(page, "tried");
+
+    await page.setViewportSize({ width, height: 5200 });
+    const all = await context.newPage();
+    await all.setViewportSize({ width, height: 5200 });
+    const every = await openForms(all, { person, locale, dark, path: form.id });
+    await expect(every.getByRole("textbox", { name: w.title, exact: true })).toBeVisible();
+    await shot(all, "every-kind");
+    await every.locator('[data-id="grid"] textarea').first().click();
+    await shot(all, "grid-open");
+  });

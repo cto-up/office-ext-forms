@@ -6,17 +6,23 @@ import (
 	"unicode/utf8"
 )
 
-// clean leaves out what a reader cannot see and a stranger could use: control
-// characters, marks that turn the direction of a text, and hidden letters.
-func clean(s string) string {
+// visible leaves out what a reader cannot see and a stranger could use: control
+// characters, marks that turn the direction of a text, and hidden letters. The
+// spaces at the end stay, for somebody who is still typing.
+func visible(s string) string {
 	s = strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\r\n", "\n")
-	return strings.TrimSpace(strings.Map(func(r rune) rune {
+	return strings.Map(func(r rune) rune {
 		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(hidden, r)) {
 			return -1
 		}
 		return r
-	}, s))
+	}, s)
 }
+
+func clean(s string) string { return strings.TrimSpace(visible(s)) }
+
+// flat is a text of one line, as somebody types it.
+func flat(s string) string { return strings.NewReplacer("\n", " ", "\t", " ").Replace(visible(s)) }
 
 // hidden keeps the joiners that emojis and some languages need.
 var hidden = &unicode.RangeTable{

@@ -23,17 +23,12 @@ var (
 	saidDeleted = officeext.Text{"en": "Deleted.", "fr": "Supprimé."}
 
 	noForm = problem("", "This form is not there any more. Somebody of the team may have deleted it.", "Ce formulaire n'existe plus. Quelqu'un de l'équipe l'a peut-être supprimé.")
-	change = problem("version",
-		"Somebody else saved this form while you changed it. Copy what you typed, then open the form again.",
-		"Quelqu'un d'autre a enregistré ce formulaire pendant que vous le changiez. Copiez votre texte, puis rouvrez le formulaire.")
 )
 
 func explained(err error) error {
 	switch {
 	case errors.Is(err, errNoForm):
 		return noForm
-	case errors.Is(err, errChanged):
-		return change
 	case errors.Is(err, errFull):
 		return problem("",
 			fmt.Sprintf("Your team has %d forms, the limit. Delete one first.", maxForms),
@@ -64,24 +59,32 @@ func (s *service) list(ctx context.Context, in officeext.Installation, run offic
 	return saidDone.In(run.Locale), run.SetData(map[string]any{"forms": out})
 }
 
-// askableField is a field a form may ask, with its question as visitors see it.
-type askableField struct {
-	Key   string `json:"key"`
-	Label string `json:"label"`
-	Kind  string `json:"kind"`
-	HTML  string `json:"html"`
+// openForm is all the page Forms needs to change one form.
+type openForm struct {
+	Form    form   `json:"form"`
+	Address string `json:"address,omitempty"`
+	// Fields are those of the board that a form may ask.
+	Fields []field        `json:"fields"`
+	Org    string         `json:"org"`
+	Logo   template.URL   `json:"logo,omitempty"`
+	Counts counts         `json:"counts"`
+	Limits map[string]int `json:"limits"`
+	// Words are those the public page adds to the author's.
+	Words map[string]string `json:"words"`
 }
 
-// openForm is all the page Forms needs of one form. Page has the marks
-// data-title, data-intro and data-question, where the page puts what is typed.
-type openForm struct {
-	Form    form           `json:"form"`
-	Address string         `json:"address,omitempty"`
-	Fields  []askableField `json:"fields"`
-	Page    string         `json:"page"`
-	CSS     string         `json:"css"`
-	Counts  counts         `json:"counts"`
-	Limits  map[string]int `json:"limits"`
+func pageWords(w words, org string) map[string]string {
+	return map[string]string{
+		"optional": w.Optional, "send": w.Send, "choose": w.Choose, "untitled": w.Untitled, "email": w.Email, "emailHint": w.EmailHint,
+		"privacy": pageView{W: w, Org: org}.Privacy(), "sent": w.SentTitle, "thanks": w.Thanks,
+		"list": w.ListHint, "number": w.NumberHint, "ranking": w.RankingHint, "grid": w.GridHint,
+		"most": w.MostHint, "between": w.Between, "atLeast": w.AtLeast, "atMost": w.AtMost,
+	}
+}
+
+var limits = map[string]int{
+	"title": maxTitle, "intro": maxIntro, "thanks": maxThanks, "questions": maxQuestions, "form": maxForm,
+	"label": maxLabel, "help": maxHelp, "choices": maxChoices, "choice": maxChoice, "rows": maxRows, "columns": maxColumns, "end": maxEnd, "scale": maxScale,
 }
 
 func (s *service) open(ctx context.Context, in officeext.Installation, run officeext.Run) (string, error) {
@@ -93,15 +96,26 @@ func (s *service) open(ctx context.Context, in officeext.Installation, run offic
 	if err != nil {
 		return "", err
 	}
-	f := form{lang: wordsIn(run.Locale).Lang}
+	w := wordsIn(run.Locale)
+	brand := s.brandOf(ctx, in)
+	out := openForm{Form: form{Questions: []question{}}, Fields: fields, Org: brand.Name, Logo: previewLogo(brand), Counts: counts{Refused: map[string]int{}}, Limits: limits, Words: pageWords(w, brand.Name)}
 	if input.ID != "" {
-		if f, err = s.db.form(ctx, in.ID, run.TeamID, input.ID); err != nil {
+		if out.Form, err = s.db.form(ctx, in.ID, run.TeamID, input.ID); err != nil {
 			return "", explained(err)
 		}
-	} else if own, ok := fieldByKey(fields, fieldMessage); ok {
-		f.Questions = []question{{Key: own.Key, Label: own.Label, Required: true}}
+		if out.Counts, err = s.db.counts(ctx, out.Form); err != nil {
+			return "", err
+		}
+		out.Address = addressOf(brand, out.Form)
 	}
-	return s.give(ctx, in, run, f, fields, saidDone)
+	return saidDone.In(run.Locale), run.SetData(out)
+}
+
+func addressOf(b brand, f form) string {
+	if b.Public == "" {
+		return ""
+	}
+	return b.Public + f.ID
 }
 
 // fieldsNow asks Office, and has the public page follow at once.
@@ -113,76 +127,73 @@ func (s *service) fieldsNow(ctx context.Context, in officeext.Installation, team
 	return fields, err
 }
 
-func (s *service) give(ctx context.Context, in officeext.Installation, run officeext.Run, f form, fields []field, said officeext.Text) (string, error) {
-	w := wordsIn(run.Locale)
-	d := s.previewOf(ctx, in, f, fields, w)
-	page, err := draw("body", d.view())
-	if err != nil {
-		return "", err
+func previewLogo(b brand) template.URL {
+	if b.Logo == nil || len(b.Logo) > maxPreviewLogo {
+		return ""
 	}
-	out := openForm{Form: f, Page: page, CSS: pageCSS, Fields: []askableField{}, Counts: counts{Refused: map[string]int{}}, Limits: map[string]int{"title": maxTitle, "intro": maxIntro, "thanks": maxThanks, "questions": maxQuestions}}
-	for _, on := range fields {
-		html, err := draw("question", viewOf(on, false, nil, w))
-		if err != nil {
-			return "", err
-		}
-		out.Fields = append(out.Fields, askableField{on.Key, on.Label, on.Kind, html})
-	}
-	if f.ID != "" {
-		if public := s.brandOf(ctx, in).Public; public != "" {
-			out.Address = public + f.ID
-		}
-		if out.Counts, err = s.db.counts(ctx, f); err != nil {
-			return "", err
-		}
-	}
-	return said.In(run.Locale), run.SetData(out)
+	return template.URL("data:" + b.LogoType + ";base64," + base64.StdEncoding.EncodeToString(b.Logo))
 }
 
 func (s *service) previewOf(ctx context.Context, in officeext.Installation, f form, fields []field, w words) drawing {
-	now, required, _ := f.asked(fields)
 	b := s.brandOf(ctx, in)
-	d := drawing{form: f, fields: now, required: required, org: b.Name, w: w}
-	if b.Logo != nil && len(b.Logo) <= maxPreviewLogo {
-		d.logo = template.URL("data:" + b.LogoType + ";base64," + base64.StdEncoding.EncodeToString(b.Logo))
-	}
-	return d
+	return drawing{form: f, asks: f.asks(fields, w), org: b.Name, logo: previewLogo(b), w: w}
 }
 
-func (s *service) save(ctx context.Context, in officeext.Installation, run officeext.Run) (string, error) {
-	var input struct{ Form string }
-	var sent struct {
-		ID      string
-		Version int
-	}
+// page is the form as its visitors get it, for who tries it.
+func (s *service) page(ctx context.Context, in officeext.Installation, run officeext.Run) (string, error) {
+	var input struct{ ID string }
 	if err := json.Unmarshal(run.Input, &input); err != nil {
 		return "", err
 	}
-	if err := json.Unmarshal([]byte(input.Form), &sent); err != nil {
+	f, err := s.db.form(ctx, in.ID, run.TeamID, input.ID)
+	if err != nil {
+		return "", explained(err)
+	}
+	fields, err := s.fieldsNow(ctx, in, run.TeamID)
+	if err != nil {
+		return "", err
+	}
+	page, err := draw("body", s.previewOf(ctx, in, f, fields, wordsIn(run.Locale)).view())
+	if err != nil {
+		return "", err
+	}
+	return saidDone.In(run.Locale), run.SetData(tried{Page: page})
+}
+
+// savedForm is the form after a change, with what others changed in it.
+type savedForm struct {
+	Form    form   `json:"form"`
+	Address string `json:"address,omitempty"`
+}
+
+func (s *service) save(ctx context.Context, in officeext.Installation, run officeext.Run) (string, error) {
+	var input struct{ Change string }
+	if err := json.Unmarshal(run.Input, &input); err != nil {
+		return "", err
+	}
+	c, err := readChange(input.Change)
+	if err != nil {
 		return "", err
 	}
 	fields, err := s.fieldsNow(ctx, in, run.TeamID)
 	if err != nil {
 		return "", err
 	}
-	var was form
-	if sent.ID != "" {
-		if was, err = s.db.form(ctx, in.ID, run.TeamID, sent.ID); err != nil {
-			return "", explained(err)
+	empty := form{installation: in.ID, team: run.TeamID, author: run.By.ID, lang: wordsIn(run.Locale).Lang}
+	f, err := s.db.save(ctx, empty, c.ID, func(was form) (form, error) {
+		now, err := c.apply(was)
+		if err != nil {
+			return now, err
 		}
-		if was.Version != sent.Version {
-			return "", change
-		}
-	}
-	f, err := readForm(input.Form, fields, was)
+		return now, now.check(fields, was)
+	})
 	if err != nil {
-		return "", err
-	}
-	f.installation, f.team, f.author, f.lang = in.ID, run.TeamID, run.By.ID, wordsIn(run.Locale).Lang
-	if f, err = s.db.save(ctx, f); err != nil {
 		return "", explained(err)
 	}
-	return s.give(ctx, in, run, f, fields, saidSaved)
+	// Somebody else may have the form open. If they are not told, they are at
+	// their next save.
+	_ = in.Office.PageChanged(ctx, officeext.PageChange{Page: page, TeamID: run.TeamID})
+	return saidSaved.In(run.Locale), run.SetData(savedForm{f, addressOf(s.brandOf(ctx, in), f)})
 }
 
 // tried is what became of a try: the page a visitor would see next, and the card.
@@ -228,7 +239,7 @@ func (s *service) try(ctx context.Context, in officeext.Installation, run office
 	d := s.previewOf(ctx, in, f, fields, w)
 	var a answer
 	d.typed = typed
-	if a, d.wrong, d.problem = readAnswer(typed, d.fields, d.required, w); len(d.wrong) > 0 || d.problem != "" {
+	if a, d.wrong, d.problem = readAnswer(typed, d.asks, w); len(d.wrong) > 0 || d.problem != "" {
 		page, err := draw("body", d.view())
 		if err != nil {
 			return "", err

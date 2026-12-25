@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -21,7 +22,8 @@ var pageJS string
 
 var pageTemplates = template.Must(template.New("page").Parse(pageHTML))
 
-// manyChoices is where a list to open is shorter than one to read.
+// manyChoices is where a list to open is shorter than one to read, for a field
+// of the board, whose author did not say which.
 const manyChoices = 7
 
 type optionView struct {
@@ -29,55 +31,125 @@ type optionView struct {
 	On               bool
 }
 
+// rowView is a line of a grid, or something to rank.
+type rowView struct {
+	ID, Label string
+	Options   []optionView
+}
+
 // questionView is a question as it is drawn.
 type questionView struct {
-	W                               words
-	ID, Name, Label, Hint, Error    string
-	Kind, Value, Mode, Autocomplete string
-	Max                             int
-	Required, Focus, AsLines        bool
-	Options                         []optionView
+	W words
+	// Lang is the author's, when it is not that of the page.
+	Lang                         string
+	ID, Label, Help, Hint, Error string
+	As, Value                    string
+	Type, Mode, Autocomplete     string
+	Low, High                    string
+	Max                          int
+	Required, Focus              bool
+	Options                      []optionView
+	Rows                         []rowView
 }
 
 // Group says that several inputs answer the question.
 func (q questionView) Group() bool {
-	return q.Kind == kindMultiChoice || q.Kind == kindChoice && len(q.Options) < manyChoices
+	return slices.Contains([]string{askChoice, askChoices, askScale, askRanking, askGrid}, q.As)
+}
+
+// First is the id of the input to go to.
+func (q questionView) First() string {
+	switch {
+	case q.As == askGrid:
+		return q.Rows[0].Options[0].ID
+	case q.As == askRanking:
+		return q.Rows[0].ID
+	case q.Group():
+		return q.Options[0].ID
+	}
+	return q.ID
 }
 
 // Says are the ids of what a screen reader reads after the label.
 func (q questionView) Says() string {
 	var ids []string
-	if q.Hint != "" {
-		ids = append(ids, q.ID+"-hint")
-	}
-	if q.Error != "" {
-		ids = append(ids, q.ID+"-error")
+	for _, about := range [][2]string{{q.Help, "-help"}, {q.Hint, "-hint"}, {q.Error, "-error"}} {
+		if about[0] != "" {
+			ids = append(ids, q.ID+about[1])
+		}
 	}
 	return strings.Join(ids, " ")
 }
 
-func viewOf(f field, required bool, typed []string, w words) questionView {
-	name := inputField + f.Key
-	q := questionView{W: w, ID: name, Name: name, Label: f.Label, Kind: f.Kind, Required: required}
-	if len(typed) > 0 {
-		q.Value = typed[0]
+func viewOf(a ask, typed url.Values, lang string, w words) questionView {
+	q := questionView{W: w, ID: a.input, Label: a.Label, Help: a.Help, As: a.as, Value: typed.Get(a.input), Low: a.Low, High: a.High, Required: a.Required, Type: "text"}
+	if !a.ours && lang != w.Lang {
+		q.Lang = lang
 	}
-	switch f.Kind {
-	case kindText:
-		q.Hint, q.Max, q.AsLines = fmt.Sprintf(w.TextHint, maxText), maxText, true
-	case kindNumber:
-		q.Hint, q.Mode = w.NumberHint, "decimal"
-	case kindMultiChoice:
-		q.Hint = w.ListHint
+	switch a.as {
+	case askShort:
+		q.Max = a.most
+	case askLong:
+		if q.Max = a.most; a.most <= maxText {
+			q.Hint = fmt.Sprintf(w.TextHint, a.most)
+		}
+	case askEmail:
+		q.Type, q.Mode, q.Autocomplete = "email", "email", "email"
+		if !a.Reply {
+			q.Autocomplete = "off"
+		}
+	case askPhone:
+		q.Type, q.Mode, q.Autocomplete = "tel", "tel", "tel"
+	case askLink:
+		// Not of type url: it refuses an address without https://.
+		q.Mode, q.Autocomplete = "url", "url"
+	case askNumber:
+		q.Mode = "decimal"
+		if q.Hint = w.between(a.Min, a.Max); q.Hint == "" {
+			q.Hint = w.NumberHint
+		}
+	case askDate, askTime:
+		q.Type = a.as
+	case askChoice:
+		if a.on.Key != "" && len(a.Choices) >= manyChoices {
+			q.As = askList
+		}
+	case askChoices:
+		if q.Hint = w.ListHint; a.most < len(a.Choices) {
+			q.Hint = fmt.Sprintf(w.MostHint, a.most)
+		}
+	case askScale:
+		low, high := a.scale()
+		for n := low; n <= high; n++ {
+			at := strconv.Itoa(n)
+			q.Options = append(q.Options, optionView{a.input + "-" + at, at, at, q.Value == at})
+		}
+	case askRanking:
+		q.Hint = w.RankingHint
+		for _, c := range a.Choices {
+			r := rowView{ID: a.input + "-" + c.Key, Label: c.Label}
+			for n := range a.Choices {
+				at := strconv.Itoa(n + 1)
+				r.Options = append(r.Options, optionView{Value: at, Label: at, On: typed.Get(r.ID) == at})
+			}
+			q.Rows = append(q.Rows, r)
+		}
+	case askGrid:
+		q.Hint = w.GridHint
+		for _, line := range a.Rows {
+			r := rowView{ID: a.input + "-" + line.Key, Label: line.Label}
+			for _, c := range a.Choices {
+				r.Options = append(r.Options, optionView{r.ID + "-" + c.Key, c.Key, c.Label, typed.Get(r.ID) == c.Key})
+			}
+			q.Rows = append(q.Rows, r)
+		}
 	}
-	for i, c := range f.Choices {
-		q.Options = append(q.Options, optionView{fmt.Sprintf("%s-%d", name, i), c.Key, c.Label, slices.Contains(typed, c.Key)})
+	if slices.Contains([]string{askChoice, askChoices, askList}, a.as) {
+		for _, c := range a.Choices {
+			q.Options = append(q.Options, optionView{a.input + "-" + c.Key, c.Key, c.Label, slices.Contains(typed[a.input], c.Key)})
+		}
 	}
 	return q
-}
-
-func emailView(typed string, w words) questionView {
-	return questionView{W: w, ID: inputEmail, Name: inputEmail, Label: w.Email, Hint: w.EmailHint, Kind: kindEmail, Value: typed, Mode: "email", Autocomplete: "email", Required: true}
 }
 
 // pageView is the public page in one of its states: a form, or a sentence.
@@ -118,26 +190,27 @@ func (p pageView) WithErrors() []questionView {
 
 // drawing is what to draw a form with; typed is nil the first time.
 type drawing struct {
-	form     form
-	fields   []field
-	required []bool
-	org      string
-	logo     template.URL
-	typed    url.Values
-	wrong    map[string]string
-	problem  string
-	token    string
-	w        words
+	form    form
+	asks    []ask
+	org     string
+	logo    template.URL
+	typed   url.Values
+	wrong   map[string]string
+	problem string
+	token   string
+	w       words
 }
 
 func (d drawing) view() pageView {
-	p := pageView{W: d.w, Title: d.form.Title, Org: d.org, Logo: d.logo, Lang: d.form.lang, Heading: d.form.Title, Intro: d.form.Intro, Form: true, Problem: d.problem, Token: d.token}
-	for i, f := range d.fields {
-		p.Questions = append(p.Questions, viewOf(f, d.required[i], d.typed[inputField+f.Key], d.w))
+	title := strings.TrimSpace(d.form.Title)
+	if title == "" {
+		title = d.w.Untitled
 	}
-	p.Questions = append(p.Questions, emailView(d.typed.Get(inputEmail), d.w))
-	for i, q := range p.Questions {
-		p.Questions[i].Error = d.wrong[q.Name]
+	p := pageView{W: d.w, Title: title, Org: d.org, Logo: d.logo, Lang: d.form.lang, Heading: title, Intro: strings.TrimSpace(d.form.Intro), Form: true, Problem: d.problem, Token: d.token}
+	for _, a := range d.asks {
+		q := viewOf(a, d.typed, d.form.lang, d.w)
+		q.Error = d.wrong[a.input]
+		p.Questions = append(p.Questions, q)
 	}
 	if n := len(d.wrong); n > 0 {
 		p.Problem = d.w.CorrectOne
@@ -155,7 +228,7 @@ func (d drawing) view() pageView {
 }
 
 func sentView(f form, org string, logo template.URL, again string, w words) pageView {
-	p := pageView{W: w, Title: w.SentTitle, Org: org, Logo: logo, Lang: f.lang, Heading: w.SentTitle, Text: f.Thanks, Again: again, Focus: true}
+	p := pageView{W: w, Title: w.SentTitle, Org: org, Logo: logo, Lang: f.lang, Heading: w.SentTitle, Text: strings.TrimSpace(f.Thanks), Again: again, Focus: true}
 	if p.Text == "" {
 		p.Lang, p.Text = w.Lang, w.Thanks
 	}
@@ -166,8 +239,8 @@ func messageView(title, text, org string, logo template.URL, w words) pageView {
 	return pageView{W: w, Title: title, Org: org, Logo: logo, Lang: w.Lang, Heading: title, Text: text}
 }
 
-// draw runs one template: "page" is the whole document, "body" what is in it,
-// and "question" one question, the last two for the preview.
+// draw runs one template: "page" is the whole document, and "body" what is in
+// it, for an author who tries the form.
 func draw(name string, v any) (string, error) {
 	var out bytes.Buffer
 	if err := pageTemplates.ExecuteTemplate(&out, name, v); err != nil {

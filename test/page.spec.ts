@@ -2,50 +2,66 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { defineParts, OfficeButton, OfficeField, OfficeList, OfficeMenu, OfficeToast } from "office-app-sdk/parts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../panel/src/App.vue";
-import type { Form, OpenForm } from "../panel/src/service";
+import { apply, type Change } from "../panel/src/change";
+import { forgetChanges } from "../panel/src/draft";
+import { question, type Form, type OpenForm, type Question } from "../panel/src/service";
 import { en, fr } from "../panel/src/words";
 
 defineParts(OfficeButton, OfficeField, OfficeList, OfficeMenu, OfficeToast);
 
-const question = (name: string) =>
-  `<div data-question="${name}"><label>${name} <span data-optional>(optional)</span></label><input name="${name}"></div>`;
-const shell = (names: string[]) =>
-  `<h1 data-title></h1><p data-intro></p><form>${names.map((n) => question(`q-${n}`)).join("")}${question("email")}<button data-send>Send</button></form>`;
-
-const saved = (more: Partial<OpenForm> = {}, form: Partial<Form> = {}): OpenForm => ({
-  form: {
-    id: "f1",
-    version: 1,
-    title: "Ask",
-    intro: "",
-    thanks: "",
-    questions: [{ key: "need", label: "Need", required: true }],
-    ...form,
+// happy-dom throws here when the focus is in another shadow root.
+const focused = Object.getOwnPropertyDescriptor(ShadowRoot.prototype, "activeElement")!.get!;
+Object.defineProperty(ShadowRoot.prototype, "activeElement", {
+  configurable: true,
+  get() {
+    try {
+      return focused.call(this);
+    } catch {
+      return null;
+    }
   },
-  address: "https://acme.office.example/go/forms/f1",
-  fields: ["need", "budget"].map((key) => ({
-    key,
-    label: key,
-    kind: "text",
-    html: question(`q-${key}`),
-  })),
-  page: shell(["need"]),
-  css: "",
-  counts: { answers: 0, waiting: 0, refused: {} },
-  limits: { title: 100, intro: 1000, thanks: 500, questions: 20 },
-  ...more,
 });
 
+const need = { id: "need", kind: "long", label: "Need", required: true } as Partial<Question>;
+
+const opened = (more: Partial<OpenForm> = {}, form: object = {}) =>
+  ({
+    form: { id: "f1", version: 1, title: "Ask", intro: "", thanks: "", questions: [need], ...form },
+    address: "https://acme.office.example/go/forms/f1",
+    fields: [{ key: "budget", label: "Budget", kind: "number", choices: null }],
+    org: "Acme",
+    logo: "",
+    counts: { answers: 0, waiting: 0, refused: {} },
+    limits: { title: 100, intro: 1000, thanks: 500, questions: 100, label: 200, help: 500, choices: 50, choice: 200, rows: 20, columns: 10, end: 40, scale: 10 },
+    words: { optional: "optional", send: "Send", email: "Your email address" },
+    ...more,
+  }) as unknown as OpenForm;
+
+/** What the service keeps, as others and this page change it. */
+let theirs: OpenForm;
+let changes: Change[];
 let commands: Record<string, (input: any) => unknown>;
 let refresh: (() => void)[];
 let page: ReturnType<typeof mount>;
 
+const others = (change: Change) => {
+  theirs.form = { ...apply(theirs.form, change), version: theirs.form.version + 1 };
+};
+const save = (input: { change: string }) => {
+  const change: Change = JSON.parse(input.change);
+  changes.push(change);
+  others(change);
+  theirs.form.id ||= "f1";
+  return { form: theirs.form, address: theirs.address };
+};
+
 async function show(path = "f1", locale = "en") {
   const office = {
-    context: { locale, page: { path } },
-    run: vi.fn(async (key: string, input: unknown) => commands[key](input)),
+    context: { locale, page: { path }, theme: { dark: false } },
+    run: vi.fn(async (key: string, input: unknown) => JSON.parse(JSON.stringify((await commands[key](input)) ?? null))),
     navigate: vi.fn(),
     onNavigate: () => () => {},
+    onTheme: () => () => {},
     onRefresh: (cb: () => void) => {
       refresh.push(cb);
       return () => {};
@@ -58,127 +74,246 @@ async function show(path = "f1", locale = "en") {
   return office;
 }
 
-const press = async (text: string) => {
-  const button = page.findAll("office-button, button").find((b) => b.text() === text)!;
-  await button.trigger("click");
+/** Everything on the page, the form's shadow included. */
+function all<T extends HTMLElement>(css: string, root: ParentNode = document): T[] {
+  return [
+    ...root.querySelectorAll<T>(css),
+    ...[...root.querySelectorAll("*")].flatMap((e) => (e.shadowRoot && !e.localName.includes("-") ? all<T>(css, e.shadowRoot) : [])),
+  ];
+}
+const box = (name: string, nth = 0) => all<HTMLTextAreaElement>(`textarea[aria-label="${name}"]`)[nth];
+const labels = () => all<HTMLTextAreaElement>(`textarea[aria-label="${en.question}"]`).map((b) => b.value);
+const text = () => all("p, span, div, li, button, office-button").map((e) => e.textContent).join("\n");
+const alerts = () => all("[role=alert]").map((e) => e.textContent).join("\n");
+const wait = async (ms: number) => {
+  await vi.advanceTimersByTimeAsync(ms);
   await flushPromises();
 };
-const type = (label: string, value: string) => {
-  const field = page.find<HTMLInputElement>(`office-field[label="${label}"]`);
-  field.element.value = value;
-  field.element.dispatchEvent(new Event("input"));
-  return flushPromises();
-};
-const preview = () => page.find(".preview").element.shadowRoot!;
+async function press(name: string) {
+  const button = all("button, office-button").find((b) => [b.textContent?.trim(), b.getAttribute("aria-label"), b.getAttribute("label")].includes(name));
+  if (!button) throw new Error(`no button ${name}`);
+  button.click();
+  await flushPromises();
+}
+async function type(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) {
+  el.focus();
+  el.value = value;
+  el.dispatchEvent(new Event(el.localName === "select" ? "change" : "input", { bubbles: true }));
+  await flushPromises();
+}
 
 beforeEach(() => {
+  vi.useFakeTimers();
+  forgetChanges();
   refresh = [];
-  commands = { ctoup_forms_open: () => saved(), ctoup_forms_list: () => ({ forms: [] }) };
+  changes = [];
+  theirs = opened();
+  commands = { ctoup_forms_open: () => theirs, ctoup_forms_list: () => ({ forms: [] }), ctoup_forms_save: save };
 });
-afterEach(() => page.unmount());
+afterEach(() => {
+  page.unmount();
+  vi.useRealTimers();
+});
 
-test("what is typed while a save is on its way stays, and is not saved", async () => {
-  let done = (_: OpenForm) => {};
-  commands.ctoup_forms_save = () => new Promise((ok) => (done = ok));
+test("what is typed is saved by itself, and what is typed meanwhile stays", async () => {
   const office = await show();
-  await type("Title", "First");
-  await press(en.save);
-  await type("Title", "First and more");
-  done(saved({}, { title: "First", version: 2 }));
+  await type(box(en.title), "First");
+  expect(changes).toEqual([]);
+  let done = () => {};
+  commands.ctoup_forms_save = (input) => new Promise((ok) => (done = () => ok(save(input))));
+  await wait(1500);
+  await type(box(en.title), "First and more");
+  done();
   await flushPromises();
-  expect(page.find('office-field[label="Title"]').element).toHaveProperty("value", "First and more");
-  expect(page.text()).toContain(en.notSaved);
-  commands.ctoup_forms_save = (input) => {
-    expect(JSON.parse(input.form)).toMatchObject({ version: 2, title: "First and more" });
-    return saved({}, { title: "First and more", version: 3 });
-  };
-  await press(en.save);
-  expect(page.text()).not.toContain(en.notSaved);
+  expect(changes).toEqual([{ id: "f1", title: "First" }]);
+  expect(box(en.title).value).toBe("First and more");
+  expect(office.setUnsaved).toHaveBeenLastCalledWith(true);
+
+  commands.ctoup_forms_save = save;
+  await wait(5000);
+  expect(changes[1]).toEqual({ id: "f1", title: "First and more" });
+  expect(text()).toContain(en.saved);
   expect(office.setUnsaved).toHaveBeenLastCalledWith(false);
 });
 
+test("a long evening of typing stays under the changes Office takes in an hour", async () => {
+  await show();
+  for (let i = 0; i < 1800; i++) {
+    await type(box(en.title), `Title ${i}`);
+    await wait(2000);
+  }
+  expect(changes.length).toBeGreaterThan(30);
+  expect(changes.length).toBeLessThan(58);
+}, 30_000);
+
 test("a refusal is shown, and what was typed is kept until they say otherwise", async () => {
   commands.ctoup_forms_save = () => {
-    throw new Error("Somebody else saved this form.");
+    throw Object.assign(new Error("The title is 101 characters; the limit is 100."), { code: "command_failed" });
   };
   await show();
-  await type("Title", "Mine");
-  await press(en.save);
-  expect(page.find("[role=alert]").text()).toContain("Somebody else saved this form.");
-  expect(page.text()).toContain(en.notSaved);
+  await type(box(en.title), "x".repeat(101));
+  expect(text()).toContain(en.overOf(1, 100));
+  await wait(1500);
+  expect(alerts()).toContain("The title is 101 characters");
+  expect(text()).toContain(en.notSaved);
+  expect(box(en.title).value).toHaveLength(101);
   await press(en.last);
-  expect(page.find('office-field[label="Title"]').element).toHaveProperty("value", "Ask");
-  expect(page.find("[role=alert]").exists()).toBe(false);
+  expect(box(en.title).value).toBe("Ask");
+  expect(alerts()).toBe("");
 });
 
-test("a form without a title is not sent", async () => {
+test("when Office takes no change for now, it is said, and saved later", async () => {
+  commands.ctoup_forms_save = () => {
+    throw Object.assign(new Error("Too many"), { code: "rate_limited" });
+  };
+  await show();
+  await type(box(en.title), "Mine");
+  await wait(1500);
+  expect(alerts()).toContain(en.stopped);
+  commands.ctoup_forms_save = save;
+  await wait(60_000);
+  expect(theirs.form.title).toBe("Mine");
+  expect(alerts()).toBe("");
+});
+
+test("what somebody else changes comes in, and what is typed here stays", async () => {
+  await show();
+  await type(box(en.question), "Mine");
+  others({ title: "Theirs", questions: [question({ id: "t", label: "Their question" })], order: ["t", "need"] });
+  theirs.counts = { answers: 3, waiting: 1, refused: { email: 2, robot: 1 } };
+  refresh.forEach((cb) => cb());
+  await flushPromises();
+  expect(box(en.title).value).toBe("Theirs");
+  expect(labels()).toEqual(["Their question", "Mine"]);
+  expect(text()).toContain(en.waiting(1));
+  expect(text()).toContain(en.refusedTitle(3));
+  expect(text()).toContain(en.reasons.email(2));
+  await wait(1500);
+  expect(changes).toEqual([{ id: "f1", questions: [{ id: "need", label: "Mine" }] }]);
+});
+
+test("the kind of a new question is proposed from its words, until one is picked", async () => {
+  await show();
+  await press(`+ ${en.add}`);
+  await type(box(en.question, 1), "What is your email?");
+  const kind = () => all<HTMLSelectElement>("select.kind")[0];
+  expect(kind().value).toBe("email");
+  expect(text()).toContain(en.proposed);
+  await type(kind(), "short");
+  await type(box(en.question, 1), "What is your work email?");
+  expect(kind().value).toBe("short");
+  await type(kind(), "field:budget");
+  await wait(1500);
+  expect(theirs.form.questions[1]).toMatchObject({ kind: "field", field: "budget" });
+});
+
+test("Enter goes to the next question", async () => {
+  await show();
+  box(en.question).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  await flushPromises();
+  expect(labels()).toEqual(["Need", ""]);
+  expect((box(en.question).getRootNode() as ShadowRoot).activeElement).toBe(box(en.question, 1));
+});
+
+test("several lines pasted are several choices", async () => {
+  theirs = opened({}, { questions: [question({ id: "c", kind: "choice", label: "Day", choices: [{ key: "a", label: "" }] })] });
+  await show();
+  box(en.question).focus();
+  await flushPromises();
+  const paste = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
+    clipboardData: { getData: () => "- Monday\n- Tuesday\n\nWednesday" },
+  });
+  box(en.choice(1)).dispatchEvent(paste);
+  await wait(1500);
+  expect(theirs.form.questions[0].choices.map((c) => c.label)).toEqual(["Monday", "Tuesday", "Wednesday"]);
+});
+
+test("once answers came, removing a question or changing its kind says before what it does", async () => {
+  theirs = opened({ counts: { answers: 2, waiting: 0, refused: {} } });
+  await show();
+  expect(text()).toContain(en.answered(2));
+  box(en.question).focus();
+  await flushPromises();
+  await type(all<HTMLSelectElement>("select.kind")[0], "short");
+  expect(alerts()).toContain(en.kindAnswered(2, en.kinds.short));
+  await press(en.keep);
+  await wait(10_000);
+  expect(changes).toEqual([]);
+
+  await press(en.remove);
+  expect(labels()).toEqual(["Need"]);
+  expect(alerts()).toContain(en.removeAnswered(2));
+  all(".asking button")[0].click();
+  await flushPromises();
+  expect(labels()).toEqual([]);
+  await wait(1500);
+  expect(changes).toEqual([{ id: "f1", removed: ["need"] }]);
+});
+
+test("a question whose field left the board is said", async () => {
+  theirs = opened({}, { questions: [question({ id: "c", kind: "field", field: "colour", fieldLabel: "Colour" })] });
+  await show();
+  expect(text()).toContain(en.boardGone("Colour"));
+});
+
+test("a form without a title is not shared", async () => {
+  theirs = opened({}, { title: "" });
   const office = await show();
-  await type("Title", " ");
-  await press(en.save);
+  await press(en.share);
+  expect(alerts()).toContain(en.titleMissing);
   expect(office.run).toHaveBeenCalledTimes(1);
-  expect(page.find('office-field[label="Title"]').element).toHaveProperty("error", en.titleMissing);
 });
 
-test("a question whose field left the board is said, and left out of the preview", async () => {
-  commands.ctoup_forms_open = () =>
-    saved({}, { questions: [{ key: "colour", label: "Colour", required: false }, { key: "need", label: "Need", required: false }] });
-  await show();
-  expect(page.text()).toContain(en.gone("Colour"));
-  expect([...preview().querySelectorAll("[data-question]")].map((q) => q.getAttribute("data-question"))).toEqual(["q-need", "email"]);
+test("a starter is a form at once, and has its own address", async () => {
+  theirs = opened({ address: undefined }, { id: "", version: 0, title: "", questions: [] });
+  const office = await show("new");
+  all(".starters button").find((b) => b.textContent!.includes("Feedback"))!.click();
+  await flushPromises();
+  await wait(1500);
+  expect(changes).toHaveLength(1);
+  expect(theirs.form.questions.length).toBeGreaterThan(1);
+  expect(office.navigate).toHaveBeenLastCalledWith("f1");
+  expect(labels().length).toBe(theirs.form.questions.length);
 });
 
-test("the preview follows the questions, and keeps what was tried in them", async () => {
-  await show();
-  preview().querySelector<HTMLInputElement>("[name=q-need]")!.value = "Trees";
-  await press("+ budget");
-  const names = () => [...preview().querySelectorAll("[data-question]")].map((q) => q.getAttribute("data-question"));
-  expect(names()).toEqual(["q-need", "q-budget", "email"]);
-  await page.find(`office-button[label="${en.up("budget")}"]`).trigger("click");
-  expect(names()).toEqual(["q-budget", "q-need", "email"]);
-  expect(preview().querySelector<HTMLInputElement>("[name=q-need]")!.value).toBe("Trees");
-  const optional = preview().querySelector<HTMLElement>("[data-question=q-budget] [data-optional]")!;
-  expect(optional.hidden).toBe(false);
-  await page.findAll(".tick input")[0].setValue(true);
-  expect(optional.hidden).toBe(true);
+test("leaving a form saves it", async () => {
+  const office = await show();
+  await type(box(en.title), "Mine");
+  await press(en.back);
+  expect(office.navigate).toHaveBeenLastCalledWith("");
+  expect(theirs.form.title).toBe("Mine");
+  expect(office.setUnsaved).toHaveBeenLastCalledWith(false);
 });
 
 test("trying a form saves it first, and shows the card", async () => {
   const asked: string[] = [];
-  commands.ctoup_forms_save = () => (asked.push("save"), saved({}, { title: "New", version: 2 }));
+  commands.ctoup_forms_save = (input) => (asked.push("save"), save(input));
+  commands.ctoup_forms_page = () => (
+    asked.push("page"), { page: '<form><label for="q">Need</label><textarea id="q" name="q-need"></textarea><button data-send>Send</button></form>' }
+  );
   commands.ctoup_forms_try = (input) => {
     asked.push("try");
-    expect(JSON.parse(input.answers)).toMatchObject({ "q-need": [""], email: [""] });
-    return { page: "<h1 data-title>Sent</h1>", card: { id: "c1", url: "u", title: "Test: New", tag: "Test", values: [{ label: "From", text: "a@b.co" }] } };
+    expect(JSON.parse(input.answers)).toEqual({ "q-need": ["Trees"] });
+    return { page: "<h1>Sent</h1>", card: { id: "c1", url: "u", title: "Test: New", tag: "Test", values: [{ label: "From", text: "a@b.co" }] } };
   };
   await show();
-  await type("Title", "New");
-  preview().querySelector<HTMLElement>("[data-send]")!.click();
-  await flushPromises();
-  expect(asked).toEqual(["save", "try"]);
-  expect(page.text()).toContain("Test: New");
+  await type(box(en.title), "New");
+  await press(en.try);
+  await type(all<HTMLTextAreaElement>("[name=q-need]")[0], "Trees");
+  await press("Send");
+  expect(asked).toEqual(["save", "page", "try"]);
+  expect(text()).toContain("Test: New");
   commands.ctoup_forms_delete_test = () => {
     throw Object.assign(new Error("no"), { code: "cancelled" });
   };
   await press(en.deleteCard);
-  expect(page.text()).toContain("Test: New");
-  expect(page.find("[role=alert]").exists()).toBe(false);
-});
-
-test("news from the service does not touch what is being typed", async () => {
-  await show();
-  await type("Title", "Mine");
-  commands.ctoup_forms_open = () => saved({ counts: { answers: 3, waiting: 1, refused: { email: 2, robot: 1 } } }, { title: "Theirs" });
-  refresh.forEach((cb) => cb());
-  await flushPromises();
-  expect(page.find('office-field[label="Title"]').element).toHaveProperty("value", "Mine");
-  expect(page.text()).toContain(en.waiting(1));
-  expect(page.text()).toContain(en.refusedTitle(3));
-  expect(page.text()).toContain(en.reasons.email(2));
+  expect(text()).toContain("Test: New");
+  expect(alerts()).toBe("");
 });
 
 test("the list starts with what to do, in the reader's language", async () => {
   await show("", "fr-CA");
   expect(page.text()).toContain(fr.start);
   await press(fr.newForm);
-  expect(page.text()).toContain(fr.preview);
+  expect(page.text()).toContain(fr.startFrom);
 });

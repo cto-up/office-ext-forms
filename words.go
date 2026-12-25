@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -20,16 +21,42 @@ type words struct {
 	TooFast, TrapFilled, ByEmail, ByNetwork, ByDay, TooLargeTitle        string
 	TooLarge, Minute, Minutes, Hour, Hours, LaterTitle, Later, SentTitle string
 	Thanks, Again, ClosedTitle, Closed                                   string
+
+	Untitled, RankingHint, GridHint, MostHint, Between, AtLeast, AtMost string
+	Place, PhoneWrong, LinkWrong, TimeWrong, RankingWrong, MissingLine  string
+	AnswerTooLong                                                       string
 }
 
-func (w words) missing(kind string) string {
-	switch kind {
-	case kindChoice, kindMultiChoice:
+func (w words) missing(q ask) string {
+	switch q.as {
+	case askChoice, askChoices, askList, askScale:
 		return w.MissingPick
-	case kindCheckbox:
+	case askTick:
 		return w.MissingTick
+	case askRanking:
+		return w.RankingWrong
+	case askGrid:
+		return w.MissingLine
+	case askEmail:
+		if q.Reply {
+			return w.EmailMissing
+		}
 	}
 	return w.Missing
+}
+
+// between says the numbers a question takes, "" when it takes all.
+func (w words) between(low, high *float64) string {
+	plain := func(n *float64) string { return strconv.FormatFloat(*n, 'f', -1, 64) }
+	switch {
+	case low != nil && high != nil:
+		return fmt.Sprintf(w.Between, plain(low), plain(high))
+	case low != nil:
+		return fmt.Sprintf(w.AtLeast, plain(low))
+	case high != nil:
+		return fmt.Sprintf(w.AtMost, plain(high))
+	}
+	return ""
 }
 
 // in is a wait as people say it, never shorter than it is.
@@ -72,6 +99,11 @@ var english = words{
 	LaterTitle: "Try again in a minute", Later: "This form cannot be shown right now. If you were sending your answers, go back: they are still there.",
 	SentTitle: "Your answers are sent", Thanks: "Thank you. The team has your request.", Again: "Send another answer",
 	ClosedTitle: "This form is closed", Closed: "It takes no answers, or its address is not complete. Ask whoever gave you the link.",
+	Untitled: "Form", RankingHint: "Give each one a place: 1 is the first.", GridHint: "Pick one answer a line.", MostHint: "Pick %d at most.",
+	Between: "Type a number from %s to %s.", AtLeast: "Type a number of %s or more.", AtMost: "Type a number of %s or less.", Place: "Place",
+	PhoneWrong: "Type a phone number with digits, such as +44 20 7946 0958.", LinkWrong: "Type a full web address, such as https://example.com.",
+	TimeWrong: "Give a time, such as 14:30.", RankingWrong: "Give each one a place, and each place once.", MissingLine: "Pick an answer on each line.",
+	AnswerTooLong: "Your answers are %d characters in all; the limit is %d. Take %d off the longest one.",
 }
 
 var french = words{
@@ -100,6 +132,11 @@ var french = words{
 	LaterTitle: "Réessayez dans une minute", Later: "Ce formulaire ne peut pas s'afficher pour l'instant. Si vous envoyiez vos réponses, revenez en arrière : elles y sont toujours.",
 	SentTitle: "Vos réponses sont envoyées", Thanks: "Merci. L'équipe a votre demande.", Again: "Envoyer une autre réponse",
 	ClosedTitle: "Ce formulaire est fermé", Closed: "Il ne prend pas de réponses, ou son adresse n'est pas complète. Demandez à la personne qui vous a donné le lien.",
+	Untitled: "Formulaire", RankingHint: "Donnez une place à chacun : 1 est le premier.", GridHint: "Une réponse par ligne.", MostHint: "%d réponses au plus.",
+	Between: "Tapez un nombre de %s à %s.", AtLeast: "Tapez un nombre de %s ou plus.", AtMost: "Tapez un nombre de %s ou moins.", Place: "Place",
+	PhoneWrong: "Tapez un numéro de téléphone en chiffres, comme +33 1 23 45 67 89.", LinkWrong: "Tapez une adresse web complète, comme https://exemple.fr.",
+	TimeWrong: "Donnez une heure, comme 14:30.", RankingWrong: "Donnez une place à chacun, et chaque place une seule fois.", MissingLine: "Choisissez une réponse à chaque ligne.",
+	AnswerTooLong: "Vos réponses font %d caractères en tout ; la limite est %d. Retirez-en %d à la plus longue.",
 }
 
 func wordsIn(lang string) words {

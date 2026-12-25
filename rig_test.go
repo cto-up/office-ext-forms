@@ -174,13 +174,27 @@ func dataOf[T any](t *testing.T, run *officeexttest.Run) T {
 	return out
 }
 
-func typedForm(f form) map[string]any {
-	return map[string]any{"form": string(must1(json.Marshal(f)))}
+// of is a question that asks a field of the board, with its key as its id.
+func of(key string, required bool) question {
+	return question{ID: key, Kind: askField, Field: key, Required: required}
 }
 
-func (r *rig) made(questions ...question) openForm {
+func typedChange(c map[string]any) map[string]any {
+	return map[string]any{"change": string(must1(json.Marshal(c)))}
+}
+
+// newForm is the change that makes f.
+func newForm(f form) map[string]any {
+	c := map[string]any{"title": f.Title, "intro": f.Intro, "thanks": f.Thanks, "questions": f.Questions}
+	if f.ID != "" {
+		c["id"] = f.ID
+	}
+	return typedChange(c)
+}
+
+func (r *rig) made(questions ...question) savedForm {
 	r.t.Helper()
-	return dataOf[openForm](r.t, r.run("ctoup_forms_save", typedForm(form{Title: "Ask for a garden", Intro: "Tell us.\nWe call back.", Thanks: "We call you on Monday.", Questions: questions})))
+	return dataOf[savedForm](r.t, r.run("ctoup_forms_save", newForm(form{Title: "Ask for a garden", Intro: "Tell us.\nWe call back.", Thanks: "We call you on Monday.", Questions: questions})))
 }
 
 // page is what a visitor gets.

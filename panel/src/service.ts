@@ -1,8 +1,43 @@
 /** What the commands of the service take and give. */
-export interface Question {
+export const KINDS = [
+  "short",
+  "long",
+  "email",
+  "phone",
+  "number",
+  "link",
+  "date",
+  "time",
+  "choice",
+  "choices",
+  "list",
+  "scale",
+  "ranking",
+  "grid",
+  "title",
+] as const;
+export type Kind = (typeof KINDS)[number] | "field";
+
+export interface Choice {
   key: string;
   label: string;
+}
+
+export interface Question {
+  id: string;
+  kind: Kind;
+  label: string;
+  help: string;
   required: boolean;
+  reply: boolean;
+  choices: Choice[];
+  rows: Choice[];
+  min: number | null;
+  max: number | null;
+  low: string;
+  high: string;
+  field: string;
+  fieldLabel: string;
 }
 
 export interface Form {
@@ -14,12 +49,12 @@ export interface Form {
   questions: Question[];
 }
 
+/** One of the board's. */
 export interface Field {
   key: string;
   label: string;
   kind: string;
-  /** The question as visitors see it. */
-  html: string;
+  choices: Choice[] | null;
 }
 
 export type Reason = "email" | "network" | "day" | "robot";
@@ -30,15 +65,51 @@ export interface Counts {
   refused: Partial<Record<Reason, number>>;
 }
 
+export type Limit =
+  | "title"
+  | "intro"
+  | "thanks"
+  | "questions"
+  | "label"
+  | "help"
+  | "choices"
+  | "choice"
+  | "rows"
+  | "columns"
+  | "end"
+  | "scale";
+
+/** What the public page adds to the author's words. */
+export type PageWord =
+  | "optional"
+  | "send"
+  | "choose"
+  | "email"
+  | "emailHint"
+  | "privacy"
+  | "sent"
+  | "thanks"
+  | "list"
+  | "number"
+  | "ranking"
+  | "grid"
+  | "most"
+  | "between"
+  | "atLeast"
+  | "atMost";
+
 export interface OpenForm {
   form: Form;
   address?: string;
   fields: Field[];
-  page: string;
-  css: string;
+  org: string;
+  logo?: string;
   counts: Counts;
-  limits: Record<"title" | "intro" | "thanks" | "questions", number>;
+  limits: Record<Limit, number>;
+  words: Record<PageWord, string>;
 }
+
+export type SavedForm = Pick<OpenForm, "form" | "address">;
 
 export type Summary = { id: string; title: string } & Counts;
 
@@ -60,14 +131,57 @@ export type Answers = Record<string, string[]>;
 
 /** The part of the SDK this page uses. */
 export interface Office {
-  context: { locale: string; page?: { path: string } };
+  context: {
+    locale: string;
+    page?: { path: string };
+    theme: { dark: boolean };
+  };
   run<T>(command: string, input?: unknown): Promise<T>;
   navigate(path: string): void;
   onNavigate(cb: (path: string) => void): () => void;
   onRefresh(cb: () => void): () => void;
+  onTheme(cb: (theme: { dark: boolean }) => void): () => void;
   openLink(url: string): Promise<void>;
   setUnsaved(on: boolean): void;
 }
 
 export const refusedIn = ({ refused }: Counts) =>
   Object.values(refused).reduce((sum, n) => sum + n, 0);
+
+/** In characters, as the service counts. */
+export const lengthOf = (s: string) => [...s].length;
+
+const LETTERS = "abcdefghijklmnopqrstuvwxyz234567";
+export const newKey = () =>
+  [...crypto.getRandomValues(new Uint8Array(10))]
+    .map((n) => LETTERS[n % 32])
+    .join("");
+
+/** A question with all its parts: the service leaves out those that are empty. */
+export const question = (q: Partial<Question>): Question => ({
+  id: newKey(),
+  kind: "short",
+  label: "",
+  help: "",
+  required: false,
+  reply: false,
+  choices: [],
+  rows: [],
+  min: null,
+  max: null,
+  low: "",
+  high: "",
+  field: "",
+  fieldLabel: "",
+  ...q,
+});
+
+export const blank = (more: Partial<Form> = {}): Form => ({
+  id: "",
+  version: 0,
+  title: "",
+  intro: "",
+  thanks: "",
+  questions: [],
+  ...more,
+});

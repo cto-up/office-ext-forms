@@ -60,6 +60,10 @@ var migrations = []string{
 		n integer NOT NULL DEFAULT 1,
 		PRIMARY KEY (form_id, day, reason)
 	);`,
+	// A question was a field of the board, and nothing else.
+	`UPDATE {prefix}_forms SET questions = (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', 'f' || n, 'kind', 'field', 'label', '',
+		'field', q->>'key', 'fieldLabel', q->>'label', 'required', q->'required') ORDER BY n), '[]')
+		FROM jsonb_array_elements(questions) WITH ORDINALITY AS e(q, n))`,
 }
 
 const (
@@ -91,9 +95,8 @@ func (s *store) exec(ctx context.Context, what, q string, args ...any) (pgconn.C
 }
 
 var (
-	errNoForm  = errors.New("no such form")
-	errChanged = errors.New("the form was changed by somebody else")
-	errFull    = errors.New("the team has as many forms as it may")
+	errNoForm = errors.New("no such form")
+	errFull   = errors.New("the team has as many forms as it may")
 )
 
 const formColumns = `f.id, f.installation_id::text, f.team_id, f.author_id, f.lang, f.title, f.intro, f.thanks, f.questions, f.version`
@@ -117,40 +120,51 @@ func (s *store) form(ctx context.Context, installation, team, id string) (form, 
 	return scanForm(s.pool.QueryRow(ctx, sql(`SELECT `+formColumns+` FROM {prefix}_forms f WHERE installation_id = $1 AND team_id = $2 AND id = $3`), installation, team, id))
 }
 
-// save makes the form, or changes the version that was open.
-func (s *store) save(ctx context.Context, f form) (form, error) {
-	questions, err := json.Marshal(append([]question{}, f.Questions...))
-	if err != nil {
-		return f, err
-	}
-	if f.ID != "" {
-		saved, err := scanForm(s.pool.QueryRow(ctx, sql(`UPDATE {prefix}_forms f SET title = $5, intro = $6, thanks = $7, questions = $8, version = version + 1, updated_at = now()
-			WHERE installation_id = $1 AND team_id = $2 AND id = $3 AND version = $4 RETURNING `+formColumns),
-			f.installation, f.team, f.ID, f.Version, f.Title, f.Intro, f.Thanks, questions))
-		if errors.Is(err, errNoForm) {
-			if _, err := s.form(ctx, f.installation, f.team, f.ID); err != nil {
-				return f, err
-			}
-			return f, errChanged
-		}
-		return saved, err
-	}
+// save makes empty into a form when id is "", or changes the form id of its
+// team. change gets the form as it is now: two people who save at once both do.
+func (s *store) save(ctx context.Context, empty form, id string, change func(was form) (form, error)) (f form, err error) {
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := oneAtATime(ctx, tx, f.installation); err != nil {
+		was := empty
+		if id == "" {
+			err = s.room(ctx, tx, empty)
+		} else {
+			was, err = scanForm(tx.QueryRow(ctx, sql(`SELECT `+formColumns+` FROM {prefix}_forms f WHERE installation_id = $1 AND team_id = $2 AND id = $3 FOR UPDATE`), empty.installation, empty.team, id))
+		}
+		if err != nil {
 			return err
 		}
-		var n int
-		if err := tx.QueryRow(ctx, sql(`SELECT count(*) FROM {prefix}_forms WHERE installation_id = $1 AND team_id = $2`), f.installation, f.team).Scan(&n); err != nil {
+		if f, err = change(was); err != nil {
 			return err
 		}
-		if n >= maxForms {
-			return errFull
+		questions, err := json.Marshal(append([]question{}, f.Questions...))
+		if err != nil {
+			return err
 		}
-		f, err = scanForm(tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_forms AS f (id, installation_id, team_id, author_id, lang, title, intro, thanks, questions)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+formColumns), rand.Text(), f.installation, f.team, f.author, f.lang, f.Title, f.Intro, f.Thanks, questions))
+		if id == "" {
+			f, err = scanForm(tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_forms AS f (id, installation_id, team_id, author_id, lang, title, intro, thanks, questions)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+formColumns), rand.Text(), f.installation, f.team, f.author, f.lang, f.Title, f.Intro, f.Thanks, questions))
+			return err
+		}
+		f, err = scanForm(tx.QueryRow(ctx, sql(`UPDATE {prefix}_forms f SET title = $2, intro = $3, thanks = $4, questions = $5, version = version + 1, updated_at = now()
+			WHERE id = $1 RETURNING `+formColumns), id, f.Title, f.Intro, f.Thanks, questions))
 		return err
 	})
 	return f, err
+}
+
+// room says whether the team may have one more form.
+func (s *store) room(ctx context.Context, tx pgx.Tx, f form) error {
+	if err := oneAtATime(ctx, tx, f.installation); err != nil {
+		return err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, sql(`SELECT count(*) FROM {prefix}_forms WHERE installation_id = $1 AND team_id = $2`), f.installation, f.team).Scan(&n); err != nil {
+		return err
+	}
+	if n >= maxForms {
+		return errFull
+	}
+	return nil
 }
 
 // oneAtATime holds the others of an installation until tx ends.

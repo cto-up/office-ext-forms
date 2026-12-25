@@ -1,19 +1,23 @@
 package main
 
 import (
+	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/cto-up/office-ext-go/officeexttest"
 )
 
-var everyQuestion = []question{{Key: "need", Required: true}, {Key: "budget"}, {Key: "by"}, {Key: "kind", Required: true}, {Key: "days"}, {Key: "terms", Required: true}}
+var everyQuestion = []question{of("need", true), of("budget", false), of("by", false), of("kind", true), of("days", false), of("terms", true)}
 
 var leaTyped = url.Values{
 	"q-need": {"Three trees\nand a bench"}, "q-budget": {"1 200"}, "q-by": {"2027-03-31"}, "q-kind": {"care"}, "q-days": {"mon", "wed"}, "q-terms": {"yes"}, inputEmail: {lea},
@@ -55,7 +59,7 @@ func TestAnAnswerBecomesACard(t *testing.T) {
 	if n := r.count(`SELECT count(*) FROM {prefix}_answers WHERE told IS NOT NULL OR card_id = ''`); n != 0 {
 		t.Error("what the visitor wrote is still here")
 	}
-	if len(r.in.PageChanges()) != 1 {
+	if len(r.in.PageChanges()) != 2 { // the save, then the card
 		t.Error("the open page is not told")
 	}
 	list := dataOf[struct{ Forms []summary }](t, r.run("ctoup_forms_list", nil)).Forms
@@ -67,7 +71,7 @@ func TestAnAnswerBecomesACard(t *testing.T) {
 
 func TestTheSameAnswerTwiceIsOneCard(t *testing.T) {
 	r := newRig(t)
-	id := r.made(question{Key: "need"}).Form.ID
+	id := r.made(of("need", false)).Form.ID
 	token := tokenIn.FindStringSubmatch(r.visit("GET", "/"+id, nil).body)[1]
 	typed := url.Values{inputToken: {token}, inputEmail: {lea}}
 	for range 2 {
@@ -83,7 +87,7 @@ func TestTheSameAnswerTwiceIsOneCard(t *testing.T) {
 
 func TestACardIsMadeOnceWhateverOfficeDoes(t *testing.T) {
 	r := newRig(t)
-	id := r.made(question{Key: "need"}).Form.ID
+	id := r.made(of("need", false)).Form.ID
 	r.office.Answer("office_list_items", func(json.RawMessage) (any, error) { return map[string]any{"items": []any{}}, nil })
 	r.send(id, url.Values{inputEmail: {lea}})
 	r.office.Down()
@@ -121,7 +125,7 @@ func TestACardIsMadeOnceWhateverOfficeDoes(t *testing.T) {
 
 func TestAnAuthorWhoLeftIsReplacedByNobody(t *testing.T) {
 	r := newRig(t)
-	id := r.made(question{Key: "need"}).Form.ID
+	id := r.made(of("need", false)).Form.ID
 	asked := 0
 	var owners []any
 	r.office.Answer("office_create_item", func(args json.RawMessage) (any, error) {
@@ -157,12 +161,12 @@ func TestWhatIsWrongIsSaidAndWhatWasTypedIsKept(t *testing.T) {
 		t.Error("it was kept")
 	}
 	fr := r.send(id, url.Values{}, "Accept-Language", "fr-FR")
-	has(t, "the page in French", fr.body, "Répondez à cette question.", `<html lang="fr">`, "Pas encore envoyé", `data-title lang="en"`)
+	has(t, "the page in French", fr.body, "Répondez à cette question.", `<html lang="fr">`, "Pas encore envoyé", `<h1 lang="en">`)
 }
 
 func TestWhatAStrangerTypesIsText(t *testing.T) {
 	r := newRig(t)
-	id := r.made(question{Key: "need"}).Form.ID
+	id := r.made(of("need", false)).Form.ID
 	got := r.send(id, url.Values{"q-need": {`</textarea><script>alert(1)</script>`}, inputEmail: {`"><img src=x>`}})
 	hasNot(t, "the page", got.body, "<script>alert", "<img src=x")
 	policy := got.Header().Get("Content-Security-Policy")
@@ -175,7 +179,7 @@ func TestWhatAStrangerTypesIsText(t *testing.T) {
 
 func TestCeilings(t *testing.T) {
 	r := newRig(t)
-	id := r.made(question{Key: "need"}).Form.ID
+	id := r.made(of("need", false)).Form.ID
 	typed := func(email, need string) url.Values { return url.Values{"q-need": {need}, inputEmail: {email}} }
 	code := func(want int, v url.Values, from string) visited {
 		t.Helper()
@@ -218,7 +222,7 @@ func TestCeilings(t *testing.T) {
 
 	// Another organization has its own.
 	second := r.office.Install(nil)
-	f := dataOf[openForm](t, second.RunOnPage(ana, team, "ctoup_forms_save", typedForm(form{Title: "B"})))
+	f := dataOf[savedForm](t, second.RunOnPage(ana, team, "ctoup_forms_save", newForm(form{Title: "B"})))
 	r.in = second
 	if got := r.send(f.Form.ID, url.Values{inputEmail: {lea}}); got.Code != http.StatusSeeOther {
 		t.Error("it is stopped by the answers of another organization:", got.Code)
@@ -233,7 +237,7 @@ func TestCeilings(t *testing.T) {
 
 func TestRobots(t *testing.T) {
 	r := newRig(t)
-	id := r.made(question{Key: "need"}).Form.ID
+	id := r.made(of("need", false)).Form.ID
 	stopped := func(what string, typed url.Values) {
 		t.Helper()
 		typed.Set("q-need", "kept")
@@ -262,7 +266,7 @@ func TestRobots(t *testing.T) {
 
 func TestAnAnswerThatIsFarTooLong(t *testing.T) {
 	r := newRig(t)
-	id := r.made(question{Key: "need"}).Form.ID
+	id := r.made(of("need", false)).Form.ID
 	got := r.send(id, url.Values{"q-need": {strings.Repeat("x", maxSent)}, inputEmail: {lea}})
 	if got.Code != http.StatusRequestEntityTooLarge {
 		t.Fatal(got.Code)
@@ -272,7 +276,7 @@ func TestAnAnswerThatIsFarTooLong(t *testing.T) {
 
 func TestTheFormFollowsTheBoard(t *testing.T) {
 	r := newRig(t)
-	id := r.made(question{Key: "need", Required: true}, question{Key: "kind"}).Form.ID
+	id := r.made(of("need", true), of("kind", false)).Form.ID
 	now := []field{{Key: "kind", Label: "Sort of work", Kind: kindChoice, Choices: []choice{{"pool", "Pool"}}}, {Key: fieldMessage, Label: "Message", Kind: kindText}}
 	r.board.Store(&now)
 	page := r.visit("GET", "/"+id, nil).body
@@ -282,14 +286,14 @@ func TestTheFormFollowsTheBoard(t *testing.T) {
 		t.Error("a question that left the board is still asked:", got.Code)
 	}
 	f := dataOf[openForm](t, r.run("ctoup_forms_open", map[string]any{"id": id}))
-	if len(f.Form.Questions) != 2 || f.Form.Questions[0].Label != "What you need" || len(f.Fields) != 2 {
+	if len(f.Form.Questions) != 2 || f.Form.Questions[0].FieldLabel != "What you need" || len(f.Fields) != 2 {
 		t.Errorf("the page Forms cannot say which one left: %+v", f)
 	}
 }
 
 func TestAFormClosesWithTheExtension(t *testing.T) {
 	r := newRig(t)
-	id := r.made(question{Key: "need"}).Form.ID
+	id := r.made(of("need", false)).Form.ID
 	closed := func(when string) {
 		t.Helper()
 		if got := r.visit("GET", "/"+id, nil); got.Code != http.StatusNotFound || !strings.Contains(got.body, "This form is closed") {
@@ -313,7 +317,7 @@ func TestAFormClosesWithTheExtension(t *testing.T) {
 
 func TestAFormIsShownWhileOfficeDoesNotAnswer(t *testing.T) {
 	r := newRig(t)
-	id := r.made(question{Key: "need"}).Form.ID
+	id := r.made(of("need", false)).Form.ID
 	r.office.Down()
 	if got := r.send(id, url.Values{"q-need": {"help"}, inputEmail: {lea}}); got.Code != http.StatusSeeOther {
 		t.Error("an answer is not taken:", got.Code)
@@ -338,7 +342,7 @@ func TestTry(t *testing.T) {
 		deleted = a.ID
 		return map[string]any{}, nil
 	})
-	id := r.made(question{Key: "need", Required: true}).Form.ID
+	id := r.made(of("need", true)).Form.ID
 	try := func(typed url.Values) tried {
 		return dataOf[tried](t, r.run("ctoup_forms_try", map[string]any{"id": id, "answers": string(must1(json.Marshal(typed)))}))
 	}
@@ -371,7 +375,7 @@ func TestTry(t *testing.T) {
 
 func TestAFormIsOfOneTeam(t *testing.T) {
 	r := newRig(t)
-	f := r.made(question{Key: "need"})
+	f := r.made(of("need", false))
 	id := map[string]any{"id": f.Form.ID}
 	other := r.office.Install(nil)
 	for name, run := range map[string]func(string, map[string]any) *officeexttest.Run{
@@ -381,7 +385,7 @@ func TestAFormIsOfOneTeam(t *testing.T) {
 		},
 	} {
 		for key, input := range map[string]map[string]any{
-			"ctoup_forms_open": id, "ctoup_forms_delete": id, "ctoup_forms_save": typedForm(f.Form),
+			"ctoup_forms_open": id, "ctoup_forms_page": id, "ctoup_forms_delete": id, "ctoup_forms_save": newForm(f.Form),
 			"ctoup_forms_try": {"id": f.Form.ID, "answers": `{"email":["a@b.co"]}`},
 		} {
 			if got := run(key, input); got.Status() != officeexttest.Failed || !strings.Contains(got.Sentence(), "not there any more") {
@@ -394,21 +398,54 @@ func TestAFormIsOfOneTeam(t *testing.T) {
 	}
 }
 
-func TestTwoPeopleSaveAForm(t *testing.T) {
+func TestTwoPeopleChangeAFormAtOnce(t *testing.T) {
 	r := newRig(t)
-	f := r.made(question{Key: "need"}).Form
-	f.Title = "First"
-	second := dataOf[openForm](t, r.run("ctoup_forms_save", typedForm(f))).Form
-	if second.Version != f.Version+1 || second.Title != "First" {
-		t.Errorf("%+v", second)
+	f := r.made(question{ID: "a", Kind: askShort, Label: "A"}, question{ID: "b", Kind: askShort, Label: "B"}, question{ID: "c", Kind: askShort, Label: "C"}).Form
+	save := func(who string, c map[string]any) savedForm {
+		t.Helper()
+		c["id"] = f.ID
+		return dataOf[savedForm](t, r.in.RunOnPage(officeexttest.Person(who), team, "ctoup_forms_save", typedChange(c)))
 	}
-	f.Title = "Second"
-	if run := r.run("ctoup_forms_save", typedForm(f)); run.Status() != officeexttest.Failed || !strings.Contains(run.Sentence(), "Somebody else saved") {
-		t.Error(run.Sentence())
+	words := func(f form) string {
+		out := f.Title
+		for _, q := range f.Questions {
+			out += " " + q.ID + "=" + q.Label
+		}
+		return out
 	}
-	r.office.Speaks("ana", "fr")
-	if run := r.run("ctoup_forms_save", typedForm(f)); !strings.Contains(run.Sentence(), "Quelqu'un d'autre") {
-		t.Error(run.Sentence())
+	// Both have the form as it was made. Ana renames B, adds D after A and moves C first.
+	save("ana", map[string]any{"questions": []any{map[string]any{"id": "b", "label": "B of Ana"}, map[string]any{"id": "d", "kind": askLong, "label": "D"}}, "order": []string{"c", "a", "d", "b"}})
+	// Ben requires B, adds E at the end, removes A, and changes the title.
+	got := save("ben", map[string]any{"title": "Ben's", "questions": []any{map[string]any{"id": "b", "required": true}, map[string]any{"id": "e", "kind": askShort, "label": "E"}}, "order": []string{"a", "b", "c", "e"}, "removed": []string{"a"}})
+	if w := words(got.Form); w != "Ben's d=D b=B of Ana c=C e=E" || !got.Form.Questions[1].Required {
+		t.Error(w)
+	}
+	// Ana goes on with A, which is gone: nothing comes back halfway.
+	got = save("ana", map[string]any{"questions": []any{map[string]any{"id": "a", "label": "A again"}}})
+	if w := words(got.Form); w != "Ben's d=D b=B of Ana c=C e=E" {
+		t.Error(w)
+	}
+	if n := len(r.in.PageChanges()); n != 4 {
+		t.Errorf("the page of the other person is told %d times", n)
+	}
+
+	// At the same instant, on the same form.
+	var both sync.WaitGroup
+	for i := range 10 {
+		both.Go(func() {
+			key := "x" + itoa(i)
+			_, err := r.x.db.save(context.Background(), form{installation: r.in.ID, team: team}, f.ID, func(was form) (form, error) {
+				raw := json.RawMessage(`{"id":"` + key + `","kind":"short","label":"` + key + `"}`)
+				return change{Questions: []json.RawMessage{raw}}.apply(was)
+			})
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	both.Wait()
+	if n := len(dataOf[openForm](t, r.run("ctoup_forms_open", map[string]any{"id": f.ID})).Form.Questions); n != 14 {
+		t.Errorf("%d questions, not 14", n)
 	}
 }
 
@@ -417,22 +454,78 @@ func TestATeamHasAHundredForms(t *testing.T) {
 	r.exec(`INSERT INTO {prefix}_forms (id, installation_id, team_id, author_id, lang, title, intro, thanks, questions)
 		SELECT 'f' || n, $1, $2, 'ana', 'en', 'A', '', '', '[]' FROM generate_series(1, $3) AS n`, r.in.ID, team, maxForms-1)
 	r.made()
-	if run := r.run("ctoup_forms_save", typedForm(form{Title: "One more"})); run.Status() != officeexttest.Failed || !strings.Contains(run.Sentence(), "100 forms") {
+	if run := r.run("ctoup_forms_save", newForm(form{Title: "One more"})); run.Status() != officeexttest.Failed || !strings.Contains(run.Sentence(), "100 forms") {
 		t.Error(run.Status(), run.Sentence())
 	}
 }
 
-func TestANewFormAsksForAMessage(t *testing.T) {
+func TestANewFormHasAllThePageNeeds(t *testing.T) {
 	r := newRig(t)
 	r.office.Speaks("ana", "fr")
 	f := dataOf[openForm](t, r.run("ctoup_forms_open", nil))
-	if f.Counts.Refused == nil {
+	if f.Counts.Refused == nil || f.Form.Questions == nil {
 		t.Error("the page cannot count what is null")
 	}
-	if f.Address != "" || len(f.Form.Questions) != 1 || f.Form.Questions[0].Key != fieldMessage || f.Limits["title"] != maxTitle {
+	if f.Address != "" || len(f.Fields) != 7 || f.Limits["title"] != maxTitle || f.Org != "Test" || !strings.HasPrefix(string(f.Logo), "data:image/png;base64,") || f.Words["send"] != "Envoyer" {
 		t.Errorf("%+v", f)
 	}
-	has(t, "the preview", f.Page, "data-title", "data-intro", `data-question="q-`+fieldMessage+`"`, "data:image/png;base64,", "Envoyer")
+}
+
+func TestWhoTriesAFormSeesTheVisitorsPage(t *testing.T) {
+	r := newRig(t)
+	id := r.made(question{ID: "a", Kind: askShort, Label: "Your name"}, question{ID: "b", Kind: askShort}).Form.ID
+	got := dataOf[tried](t, r.run("ctoup_forms_page", map[string]any{"id": id})).Page
+	has(t, "the page", got, "Ask for a garden", "Your name", `name="email"`, "data:image/png;base64,")
+	hasNot(t, "the page", got, `name="q-b"`, "<script")
+}
+
+func TestAFormComesBackWithTheExtension(t *testing.T) {
+	r := newRig(t)
+	id := r.made(of("need", false)).Form.ID
+	r.send(id, url.Values{inputEmail: {lea}})
+	r.deliver()
+	r.in.Remove()
+	if status, page := r.in.Visit("GET", id, nil); status != http.StatusNotFound || strings.Contains(page, "Ask for a garden") {
+		t.Errorf("removed: %d %s", status, page)
+	}
+	r.in.InstallAgain(nil)
+	if status, page := r.in.Visit("GET", id, nil); status != http.StatusOK || !strings.Contains(page, "Ask for a garden") {
+		t.Errorf("installed again: %d %s", status, page)
+	}
+	if list := dataOf[struct{ Forms []summary }](t, r.run("ctoup_forms_list", nil)).Forms; len(list) != 1 || list[0].Answers != 1 {
+		t.Errorf("%+v", list)
+	}
+}
+
+// A change keeps the answers that came, and those that wait for their card.
+func TestChangingAFormKeepsItsAnswers(t *testing.T) {
+	r := newRig(t)
+	f := r.made(question{ID: "colour", Kind: askShort, Label: "Colour"}, of("kind", false)).Form
+	r.send(f.ID, url.Values{"q-colour": {"Blue"}, "q-kind": {"care"}, inputEmail: {lea}})
+	dataOf[savedForm](t, r.run("ctoup_forms_save", typedChange(map[string]any{"id": f.ID, "removed": []string{"colour", "kind"}})))
+	r.deliver()
+	c := r.office.Cards()[0]
+	has(t, "the card", c.Description(), "Colour\n> Blue")
+	if c.Field("kind") != "care" {
+		t.Error(c.Field("kind"))
+	}
+	if n := dataOf[openForm](t, r.run("ctoup_forms_open", map[string]any{"id": f.ID})).Counts.Answers; n != 1 {
+		t.Errorf("%d answers", n)
+	}
+}
+
+func TestAFormOfTheFirstVersionIsReadAgain(t *testing.T) {
+	r := newRig(t)
+	id := r.made().Form.ID
+	r.exec(`UPDATE {prefix}_forms SET questions = '[{"key":"need","label":"What you need","required":true},{"key":"ctoup_forms_message","label":"Message","required":false}]'`)
+	r.exec(migrations[1])
+	f := dataOf[openForm](t, r.run("ctoup_forms_open", map[string]any{"id": id})).Form
+	if len(f.Questions) != 2 || f.Questions[0].Field != "need" || !f.Questions[0].Required || f.Questions[1].FieldLabel != "Message" {
+		t.Errorf("%+v", f.Questions)
+	}
+	if got := r.send(id, url.Values{"q-f1": {"A tree"}, inputEmail: {lea}}); got.Code != http.StatusSeeOther {
+		t.Error(got.Code, got.body)
+	}
 }
 
 func TestEraseAndUsage(t *testing.T) {
@@ -441,7 +534,7 @@ func TestEraseAndUsage(t *testing.T) {
 	first := r.in
 	for _, in := range []*officeexttest.Installation{first, other} {
 		r.in = in
-		id := dataOf[openForm](t, in.RunOnPage(ana, team, "ctoup_forms_save", typedForm(form{Title: "A"}))).Form.ID
+		id := dataOf[savedForm](t, in.RunOnPage(ana, team, "ctoup_forms_save", newForm(form{Title: "A"}))).Form.ID
 		r.send(id, url.Values{inputEmail: {lea}})
 		r.visit("POST", "/"+id, url.Values{})
 	}
@@ -455,30 +548,31 @@ func TestEraseAndUsage(t *testing.T) {
 	})
 }
 
-// The public page is measured with everything it may hold, logo aside.
+// The heaviest form there may be, in words that do not repeat, logo aside.
 func TestThePublicPageIsLight(t *testing.T) {
 	r := newRig(t)
-	var fields []field
-	var qs []question
+	f := form{Title: "Heavy"}
 	for i := range maxQuestions {
-		f := field{Key: "f" + itoa(i), Label: strings.Repeat("w", 40), Kind: kindMultiChoice}
-		for j := range maxPicked {
-			f.Choices = append(f.Choices, choice{itoa(j), strings.Repeat("c", 40)})
+		q := question{ID: "q" + itoa(i), Kind: askChoices, Label: rand.Text() + rand.Text()}
+		for j := range 7 {
+			q.Choices = append(q.Choices, choice{"c" + itoa(j), rand.Text()})
 		}
-		fields, qs = append(fields, f), append(qs, question{Key: f.Key})
+		f.Questions = append(f.Questions, q)
 	}
-	r.board.Store(&fields)
-	id := r.made(qs...).Form.ID
-	if n := r.visit("GET", "/"+id, nil).Body.Len(); n > 100_000 {
-		t.Errorf("%d bytes", n)
+	id := dataOf[savedForm](t, r.run("ctoup_forms_save", newForm(f))).Form.ID
+	got := r.visit("GET", "/"+id, nil, "Accept-Encoding", "gzip, br")
+	if got.Header().Get("Content-Encoding") != "gzip" || got.Body.Len() > 100_000 {
+		t.Errorf("%d bytes, %q", got.Body.Len(), got.Header().Get("Content-Encoding"))
 	}
+	page := must1(io.ReadAll(must1(gzip.NewReader(got.Body))))
+	has(t, "the page", string(page), "Heavy", f.Questions[99].Choices[6].Label, "</html>")
 }
 
 // A visitor reaches the form through the kit, at the address of its organization only.
 func TestAFormIsOfOneOrganization(t *testing.T) {
 	r := newRig(t)
 	other := r.office.Install(nil)
-	id := r.made(question{Key: "need"}).Form.ID
+	id := r.made(of("need", false)).Form.ID
 	if status, page := r.in.Visit("GET", id, nil); status != http.StatusOK || !strings.Contains(page, "Ask for a garden") {
 		t.Errorf("%d %s", status, page)
 	}
@@ -494,7 +588,7 @@ func TestAFormIsOfOneOrganization(t *testing.T) {
 
 func TestWork(t *testing.T) {
 	r := newRig(t)
-	id := r.made(question{Key: "need"}).Form.ID
+	id := r.made(of("need", false)).Form.ID
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- r.x.Work(ctx, r.all) }()

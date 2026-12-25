@@ -12,7 +12,7 @@
   "icon": "list-checks",
   "gets": [
     { "en": "A page to share by a link, that anyone can answer from a phone", "fr": "Une page à partager par un lien, à laquelle chacun répond depuis son téléphone" },
-    { "en": "Each answer is a card, with its values in the fields of the board", "fr": "Chaque réponse est une carte, avec ses valeurs dans les champs du tableau" },
+    { "en": "Each answer is a card, with its values in the fields you choose", "fr": "Chaque réponse est une carte, avec ses valeurs dans les champs choisis" },
     { "en": "Robots are stopped, and nobody is tracked", "fr": "Les robots sont arrêtés, et personne n'est suivi" }
   ],
   "service": {
@@ -49,16 +49,29 @@
         }
       },
       {
+        "key": "ctoup_forms_page",
+        "label": { "en": "See a form", "fr": "Voir un formulaire" },
+        "description": { "en": "A form as its visitors get it, for who tries it.", "fr": "Un formulaire comme ses visiteurs le reçoivent, pour qui l'essaie." },
+        "effect": "read",
+        "for": ["people"],
+        "input": {
+          "type": "object",
+          "required": ["id"],
+          "additionalProperties": false,
+          "properties": { "id": { "type": "string", "maxLength": 40, "title": { "en": "Form", "fr": "Formulaire" } } }
+        }
+      },
+      {
         "key": "ctoup_forms_save",
         "label": { "en": "Save a form", "fr": "Enregistrer un formulaire" },
-        "description": { "en": "Saves a form: its public address shows it at once.", "fr": "Enregistre un formulaire : son adresse publique le montre aussitôt." },
+        "description": { "en": "Saves what was changed in a form: its public address shows it at once.", "fr": "Enregistre ce qui a changé dans un formulaire : son adresse publique le montre aussitôt." },
         "effect": "change",
         "for": ["people"],
         "input": {
           "type": "object",
-          "required": ["form"],
+          "required": ["change"],
           "additionalProperties": false,
-          "properties": { "form": { "type": "string", "format": "multiline", "maxLength": 20000, "title": { "en": "Form", "fr": "Formulaire" } } }
+          "properties": { "change": { "type": "string", "format": "multiline", "maxLength": 60000, "title": { "en": "Change", "fr": "Changement" } } }
         }
       },
       {

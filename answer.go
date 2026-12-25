@@ -10,18 +10,27 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
-// What an answer holds at most. A text and a list are what a field of Office takes.
+// What an answer holds at most, in characters. maxText and maxPicked are what a
+// field of Office takes.
 const (
+	maxShort   = 200
+	maxLong    = 4000
 	maxText    = 500
 	maxPicked  = 20
 	maxAddress = 254
-	// maxTypedNumber is in characters, as typed.
+	maxPhone   = 30
+	maxLink    = 1000
+	// maxTypedNumber is as typed.
 	maxTypedNumber = 30
-	// maxAnswer is all the values of a card, in bytes of JSON.
+	// maxAnswer is all the values of a card's fields, in bytes of JSON.
 	maxAnswer = 15_000
+	// maxQuoted is all the answers as the text of a card has them: Office takes
+	// 20,000 characters, with the questions.
+	maxQuoted = 12_000
 )
 
 const (
@@ -34,11 +43,12 @@ const (
 
 // value is what somebody answered to one question.
 type value struct {
-	Key   string `json:"key"`
+	// Key is the board's field, and empty for a question of the form's own.
+	Key   string `json:"key,omitempty"`
 	Label string `json:"label"`
 	Kind  string `json:"kind"`
 	// Value is what the card's field takes, and Shown what a person reads.
-	Value any    `json:"value"`
+	Value any    `json:"value,omitempty"`
 	Shown string `json:"shown"`
 }
 
@@ -49,31 +59,39 @@ type answer struct {
 
 // readAnswer checks what a visitor sent. wrong has a sentence for each question
 // to correct, by the name of its input; all is one about the whole answer.
-func readAnswer(typed url.Values, fields []field, required []bool, w words) (a answer, wrong map[string]string, all string) {
+func readAnswer(typed url.Values, asks []ask, w words) (a answer, wrong map[string]string, all string) {
 	wrong = map[string]string{}
-	for i, f := range fields {
-		name := inputField + f.Key
-		v, shown, why := readValue(f, typed[name], w)
-		if why == "" && v == nil && required[i] {
-			why = w.missing(f.Kind)
+	quoted := 0
+	for _, q := range asks {
+		if q.as == askTitle {
+			continue
 		}
-		if why != "" {
-			wrong[name] = why
-		} else if v != nil {
-			a.Values = append(a.Values, value{f.Key, f.Label, f.Kind, v, shown})
+		v, shown, why := q.read(typed, w)
+		if why == "" && shown == "" && q.Required {
+			why = w.missing(q)
+		}
+		switch {
+		case why != "":
+			wrong[q.input] = why
+		case shown == "":
+		case q.Reply:
+			a.Email = shown
+		default:
+			one := value{Label: q.Label, Kind: q.as, Shown: shown}
+			if q.on.Key != "" {
+				one.Key, one.Kind, one.Value = q.on.Key, q.on.Kind, v
+			}
+			a.Values = append(a.Values, one)
+			quoted += utf8.RuneCountInString(quote(shown))
 		}
 	}
-	a.Email = strings.TrimSpace(typed.Get(inputEmail))
-	switch n := utf8.RuneCountInString(a.Email); {
-	case n == 0:
-		wrong[inputEmail] = w.EmailMissing
-	case n > maxAddress:
-		wrong[inputEmail] = fmt.Sprintf(w.TooLong, n, maxAddress, n-maxAddress)
-	case !isEmail(a.Email):
-		wrong[inputEmail] = w.EmailWrong
+	if len(wrong) > 0 {
+		return a, wrong, ""
 	}
-	if raw, _ := json.Marshal(a.fields()); len(wrong) == 0 && len(raw) > maxAnswer {
+	if raw, _ := json.Marshal(a.fields()); len(raw) > maxAnswer {
 		all = fmt.Sprintf(w.AnswerTooLarge, (len(raw)+999)/1000, maxAnswer/1000)
+	} else if quoted > maxQuoted {
+		all = fmt.Sprintf(w.AnswerTooLong, quoted, maxQuoted, quoted-maxQuoted)
 	}
 	return a, wrong, all
 }
@@ -87,68 +105,193 @@ func isEmail(s string) bool {
 	return strings.Contains(domain, ".") && !strings.HasPrefix(domain, "[")
 }
 
-func readValue(f field, typed []string, w words) (v any, shown, wrong string) {
-	one := ""
-	if len(typed) > 0 {
-		one = clean(typed[0])
+func isPhone(s string) bool {
+	digits := 0
+	for _, r := range s {
+		switch {
+		case r >= '0' && r <= '9':
+			digits++
+		case !strings.ContainsRune("+-.()/ \u00a0\u202f", r):
+			return false
+		}
 	}
-	if one == "" && f.Kind != kindMultiChoice {
+	return digits >= 3 && digits <= 20
+}
+
+// webLink is the address somebody typed, with https:// when they left it out.
+func webLink(s string) (string, bool) {
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	ok := err == nil && slices.Contains([]string{"http", "https"}, u.Scheme) && u.User == nil &&
+		strings.Contains(strings.Trim(u.Hostname(), "."), ".") && !strings.ContainsFunc(s, unicode.IsSpace)
+	return s, ok
+}
+
+func readNumber(typed string) (float64, bool) {
+	n, err := strconv.ParseFloat(strings.NewReplacer(" ", "", "\u00a0", "", "\u202f", "", ",", ".").Replace(typed), 64)
+	return n, err == nil && !math.IsInf(n, 0) && !math.IsNaN(n)
+}
+
+func labelOf(all []choice, key string) (string, bool) {
+	i := slices.IndexFunc(all, func(c choice) bool { return c.Key == key })
+	if i < 0 {
+		return "", false
+	}
+	return all[i].Label, true
+}
+
+// read is the answer to q: what a field takes, what a person reads, and what is
+// wrong with it. All three are empty when it is left empty.
+func (q ask) read(typed url.Values, w words) (v any, shown, wrong string) {
+	switch q.as {
+	case askChoices:
+		return q.readChoices(typed[q.input], w)
+	case askRanking:
+		return q.readRanking(typed, w)
+	case askGrid:
+		return q.readGrid(typed, w)
+	}
+	one := clean(typed.Get(q.input))
+	if one == "" {
 		return nil, "", ""
 	}
-	switch f.Kind {
-	case kindText:
-		if n := utf8.RuneCountInString(one); n > maxText {
-			return nil, "", fmt.Sprintf(w.TooLong, n, maxText, n-maxText)
+	most := q.most
+	if q.as == askNumber {
+		most = maxTypedNumber
+	} else if q.as == askPhone {
+		most = maxPhone
+	}
+	if n := utf8.RuneCountInString(one); n > most {
+		return nil, "", fmt.Sprintf(w.TooLong, n, most, n-most)
+	}
+	switch q.as {
+	case askEmail:
+		if !isEmail(one) {
+			return nil, "", w.EmailWrong
 		}
-		return one, one, ""
-	case kindNumber:
-		if n := utf8.RuneCountInString(one); n > maxTypedNumber {
-			return nil, "", fmt.Sprintf(w.TooLong, n, maxTypedNumber, n-maxTypedNumber)
+	case askPhone:
+		if !isPhone(one) {
+			return nil, "", w.PhoneWrong
 		}
-		n, err := strconv.ParseFloat(strings.NewReplacer(" ", "", "\u00a0", "", "\u202f", "", ",", ".").Replace(one), 64)
-		if err != nil || math.IsInf(n, 0) || math.IsNaN(n) {
+	case askLink:
+		link, ok := webLink(one)
+		if !ok {
+			return nil, "", w.LinkWrong
+		}
+		one = link
+	case askNumber:
+		n, ok := readNumber(one)
+		if !ok {
 			return nil, "", w.NumberWrong
 		}
+		if q.Min != nil && n < *q.Min || q.Max != nil && n > *q.Max {
+			return nil, "", w.between(q.Min, q.Max)
+		}
 		return n, one, ""
-	case kindDate:
-		day, err := time.Parse(time.DateOnly, one)
-		if err != nil || day.Year() < 1000 {
+	case askDate:
+		if day, err := time.Parse(time.DateOnly, one); err != nil || day.Year() < 1000 {
 			return nil, "", w.DateWrong
 		}
-		return one, one, ""
-	case kindCheckbox:
+	case askTime:
+		if _, err := time.Parse("15:04", one); err != nil {
+			return nil, "", w.TimeWrong
+		}
+	case askTick:
 		return true, w.Yes, ""
-	case kindChoice:
-		i := slices.IndexFunc(f.Choices, func(c choice) bool { return c.Key == one })
-		if i < 0 {
+	case askChoice, askList:
+		label, ok := labelOf(q.Choices, one)
+		if !ok {
 			return nil, "", w.ChoiceGone
 		}
-		return one, f.Choices[i].Label, ""
+		return one, label, ""
+	case askScale:
+		low, high := q.scale()
+		n, err := strconv.Atoi(one)
+		if err != nil || n < low || n > high {
+			return nil, "", w.ChoiceGone
+		}
+		return n, fmt.Sprintf("%d / %d", n, high), ""
+	case askShort:
+		one = flat(one)
 	}
-	if len(typed) > maxPicked {
-		return nil, "", fmt.Sprintf(w.TooMany, len(typed), maxPicked, len(typed)-maxPicked)
-	}
+	return one, one, ""
+}
+
+func (q ask) readChoices(typed []string, w words) (v any, shown, wrong string) {
 	var keys, labels []string
 	for _, key := range typed {
-		i := slices.IndexFunc(f.Choices, func(c choice) bool { return c.Key == key })
-		if i < 0 {
+		label, ok := labelOf(q.Choices, key)
+		if !ok {
 			return nil, "", w.ChoiceGone
 		}
 		if !slices.Contains(keys, key) {
-			keys, labels = append(keys, key), append(labels, f.Choices[i].Label)
+			keys, labels = append(keys, key), append(labels, label)
 		}
 	}
-	if len(keys) == 0 {
+	if n := len(keys); n > q.most {
+		return nil, "", fmt.Sprintf(w.TooMany, n, q.most, n-q.most)
+	}
+	if q.on.Key != "" {
+		return keys, strings.Join(labels, ", "), ""
+	}
+	return keys, strings.Join(labels, "\n"), ""
+}
+
+// readRanking takes a place for each choice, 1 the first, and none twice.
+func (q ask) readRanking(typed url.Values, w words) (v any, shown, wrong string) {
+	places, given := make([]string, len(q.Choices)), 0
+	for _, c := range q.Choices {
+		at := typed.Get(q.input + "-" + c.Key)
+		if at == "" {
+			continue
+		}
+		given++
+		n, err := strconv.Atoi(at)
+		if err != nil || n < 1 || n > len(places) || places[n-1] != "" {
+			return nil, "", w.RankingWrong
+		}
+		places[n-1] = fmt.Sprintf("%d. %s", n, c.Label)
+	}
+	if given == 0 {
 		return nil, "", ""
 	}
-	return keys, strings.Join(labels, ", "), ""
+	if given < len(places) {
+		return nil, "", w.RankingWrong
+	}
+	return nil, strings.Join(places, "\n"), ""
+}
+
+func (q ask) readGrid(typed url.Values, w words) (v any, shown, wrong string) {
+	var lines []string
+	for _, r := range q.Rows {
+		key := typed.Get(q.input + "-" + r.Key)
+		if key == "" {
+			continue
+		}
+		label, ok := labelOf(q.Choices, key)
+		if !ok {
+			return nil, "", w.ChoiceGone
+		}
+		lines = append(lines, r.Label+": "+label)
+	}
+	if q.Required && len(lines) < len(q.Rows) {
+		return nil, "", w.MissingLine
+	}
+	return nil, strings.Join(lines, "\n"), ""
 }
 
 // fields are the values as a card takes them.
 func (a answer) fields() map[string]any {
 	out := map[string]any{fieldFrom: a.Email}
 	for _, v := range a.Values {
-		out[v.Key] = v.Value
+		if v.Key != "" {
+			out[v.Key] = v.Value
+		}
 	}
 	return out
 }
+
+// quote is somebody's answer in the text of a card.
+func quote(s string) string { return "> " + strings.ReplaceAll(s, "\n", "\n> ") }

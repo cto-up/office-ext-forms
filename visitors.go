@@ -1,11 +1,13 @@
 package main
 
 import (
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
 	"html/template"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -50,7 +52,7 @@ func (s *service) ServePublic(w http.ResponseWriter, r *http.Request, in officee
 	case "GET logo":
 		s.logo(w, r, l)
 	default:
-		s.answer(w, http.StatusNotFound, closedView(spoken(r.Header.Get("Accept-Language")), "", ""))
+		s.answer(w, r, http.StatusNotFound, closedView(spoken(r.Header.Get("Accept-Language")), "", ""))
 	}
 }
 
@@ -72,7 +74,7 @@ func closedView(w words, org string, logo template.URL) pageView {
 
 // answer writes a page. It runs without the origin of its address, so its
 // script reaches no cookie and no storage, and it is in no other site's frame.
-func (s *service) answer(w http.ResponseWriter, status int, p pageView) {
+func (s *service) answer(w http.ResponseWriter, r *http.Request, status int, p pageView) {
 	p.Nonce, p.CSS, p.JS = rand.Text(), template.CSS(pageCSS), template.JS(pageJS)
 	html, err := draw("page", p)
 	if err != nil {
@@ -86,11 +88,19 @@ func (s *service) answer(w http.ResponseWriter, status int, p pageView) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Robots-Tag", "noindex")
 	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("Vary", "Accept-Language")
+	h.Set("Vary", "Accept-Language, Accept-Encoding")
 	// Not no-store: a browser would then forget what was typed when somebody goes back.
 	h.Set("Cache-Control", "private, no-cache")
+	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, html)
+		return
+	}
+	h.Set("Content-Encoding", "gzip")
 	w.WriteHeader(status)
-	_, _ = w.Write([]byte(html))
+	zip := gzip.NewWriter(w)
+	_, _ = io.WriteString(zip, html)
+	_ = zip.Close()
 }
 
 // opened is a form somebody may answer, with whose it is.
@@ -103,8 +113,7 @@ type opened struct {
 }
 
 func (o opened) drawing() drawing {
-	now, required, _ := o.form.asked(o.place.fields)
-	return drawing{form: o.form, fields: now, required: required, org: o.brand.Name, logo: o.logo, w: o.w}
+	return drawing{form: o.form, asks: o.form.asks(o.place.fields, o.w), org: o.brand.Name, logo: o.logo, w: o.w}
 }
 
 // find answers for itself, and false, when there is no form to show.
@@ -121,12 +130,12 @@ func (s *service) find(w http.ResponseWriter, r *http.Request, l link) (opened, 
 	}
 	switch {
 	case errors.Is(err, errNoForm), err == nil && !o.place.open:
-		s.answer(w, http.StatusNotFound, closedView(o.w, o.brand.Name, o.logo))
+		s.answer(w, r, http.StatusNotFound, closedView(o.w, o.brand.Name, o.logo))
 		return o, false
 	case err != nil:
 		s.log.Warn("a form was not shown", "office", codeOf(err), "error", err)
 		w.Header().Set("Retry-After", "60")
-		s.answer(w, http.StatusServiceUnavailable, messageView(o.w.LaterTitle, o.w.Later, o.brand.Name, o.logo, o.w))
+		s.answer(w, r, http.StatusServiceUnavailable, messageView(o.w.LaterTitle, o.w.Later, o.brand.Name, o.logo, o.w))
 		return o, false
 	}
 	return o, true
@@ -136,13 +145,13 @@ func (s *service) show(w http.ResponseWriter, r *http.Request, l link) {
 	if o, ok := s.find(w, r, l); ok {
 		d := o.drawing()
 		d.token = s.mark(o.form.ID, time.Now())
-		s.answer(w, http.StatusOK, d.view())
+		s.answer(w, r, http.StatusOK, d.view())
 	}
 }
 
 func (s *service) sent(w http.ResponseWriter, r *http.Request, l link) {
 	if o, ok := s.find(w, r, l); ok {
-		s.answer(w, http.StatusOK, sentView(o.form, o.brand.Name, o.logo, l.path(), o.w))
+		s.answer(w, r, http.StatusOK, sentView(o.form, o.brand.Name, o.logo, l.path(), o.w))
 	}
 }
 
@@ -178,7 +187,7 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 		if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
 			status, p = http.StatusRequestEntityTooLarge, messageView(o.w.TooLargeTitle, fmt.Sprintf(o.w.TooLarge, maxSent>>10), o.brand.Name, o.logo, o.w)
 		}
-		s.answer(w, status, p)
+		s.answer(w, r, status, p)
 		return
 	}
 	d := o.drawing()
@@ -188,7 +197,7 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 		count = refusedRobot
 	} else {
 		var a answer
-		if a, d.wrong, d.problem = readAnswer(d.typed, d.fields, d.required, o.w); len(d.wrong) == 0 && d.problem == "" {
+		if a, d.wrong, d.problem = readAnswer(d.typed, d.asks, o.w); len(d.wrong) == 0 && d.problem == "" {
 			err := s.db.take(r.Context(), o.form, visit{
 				key: s.sign("answer", d.typed.Encode()), sender: s.sign("sender", strings.ToLower(a.Email)), network: s.sign("network", network(r)), answer: a,
 			})
@@ -201,7 +210,7 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 			case !errors.As(err, &over):
 				s.log.Error("an answer was not kept", "error", err)
 				w.Header().Set("Retry-After", "60")
-				s.answer(w, http.StatusServiceUnavailable, messageView(o.w.LaterTitle, o.w.Later, o.brand.Name, o.logo, o.w))
+				s.answer(w, r, http.StatusServiceUnavailable, messageView(o.w.LaterTitle, o.w.Later, o.brand.Name, o.logo, o.w))
 				return
 			}
 			status, count = http.StatusTooManyRequests, over.reason
@@ -215,7 +224,7 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 			s.log.Error("a refusal was not counted", "error", err)
 		}
 	}
-	s.answer(w, status, d.view())
+	s.answer(w, r, status, d.view())
 }
 
 // mark is in each form that is shown: it says when, and nobody else can write one.

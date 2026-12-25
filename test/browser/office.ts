@@ -8,7 +8,12 @@ declare global {
     BUNDLE: string;
     LOCALE: string;
     PATH: string;
+    IS_DARK: boolean;
     VARS: Record<string, string>;
+    /** What Office says to the next changes, in place of asking the service. */
+    refusal: { code: string; message: string } | undefined;
+    runs: string[];
+    refresh(): void;
     paths: string[];
     links: string[];
     unsaved: boolean;
@@ -21,8 +26,12 @@ declare global {
 
 window.paths = [];
 window.links = [];
+window.runs = [];
+window.refusal = undefined;
 window.unsaved = false;
 const frame = document.querySelector("iframe")!;
+window.refresh = () =>
+  frame.contentWindow!.postMessage({ v: 1, event: "refresh", data: {} }, "*");
 
 async function answer({ method, params }: Request): Promise<unknown> {
   switch (method) {
@@ -32,7 +41,7 @@ async function answer({ method, params }: Request): Promise<unknown> {
         stateId: "",
         me: { userId: "ana", name: "Ana", color: "#336699" },
         locale: window.LOCALE,
-        theme: { dark: false, vars: window.VARS },
+        theme: { dark: window.IS_DARK, vars: window.VARS },
         guest: false,
         surface: "full_page",
         full: false,
@@ -42,6 +51,9 @@ async function answer({ method, params }: Request): Promise<unknown> {
         page: { key: "forms", path: window.PATH },
       };
     case "run": {
+      window.runs.push(params.command);
+      if (window.refusal && params.command === "ctoup_forms_save")
+        throw window.refusal;
       const run = await window.ask(params.command, params.input);
       if (run.status !== "done")
         throw { code: "command_failed", message: run.sentence };

@@ -9,16 +9,16 @@
 </head>
 <body>
 {{template "body" .}}
-{{if .Form}}<script nonce="{{.Nonce}}">{{.JS}}</script>{{end}}
+{{if .Form}}<script nonce="{{.Nonce}}">{{.JS}}formPage(document);</script>{{end}}
 </body>
 </html>{{end}}
 
 {{define "body"}}<div class="sheet">
 {{if .Org}}<header class="org">{{with .Logo}}<img src="{{.}}" alt="">{{end}}<span>{{.Org}}</span></header>{{end}}
 <main>
-<h1{{if and .Focus (not .Form)}} tabindex="-1" autofocus{{end}} data-title lang="{{.Lang}}">{{.Heading}}</h1>
-{{if .Form}}<p class="lines" data-intro lang="{{.Lang}}"{{if not .Intro}} hidden{{end}}>{{.Intro}}</p>
-<div class="problem" role="alert" data-problem{{if .Focus}} tabindex="-1" autofocus{{end}}{{if not .Problem}} hidden{{end}}>{{.Problem}}{{with .WithErrors}}<ul>{{range .}}<li><a href="#{{if .Group}}{{(index .Options 0).ID}}{{else}}{{.ID}}{{end}}">{{.Label}}</a></li>{{end}}</ul>{{end}}</div>
+<h1{{if and .Focus (not .Form)}} tabindex="-1" autofocus{{end}} lang="{{.Lang}}">{{.Heading}}</h1>
+{{if .Form}}{{with .Intro}}<p class="lines" lang="{{$.Lang}}">{{.}}</p>{{end}}
+<div class="problem" role="alert" data-problem{{if .Focus}} tabindex="-1" autofocus{{end}}{{if not .Problem}} hidden{{end}}>{{.Problem}}{{with .WithErrors}}<ul>{{range .}}<li><a href="#{{.First}}">{{.Label}}</a></li>{{end}}</ul>{{end}}</div>
 <form method="post" novalidate data-offline="{{.W.Offline}}" data-over="{{.W.Over}}">
 {{range .Questions}}{{template "question" .}}{{end}}
 <div class="trap" aria-hidden="true"><label for="website">{{.W.Trap}}</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
@@ -31,26 +31,32 @@
 {{if .Form}}<footer>{{.Privacy}}</footer>{{end}}
 </div>{{end}}
 
-{{define "optional"}} <span class="optional" data-optional{{if .Required}} hidden{{end}}>({{.W.Optional}})</span>{{end}}
+{{define "optional"}}{{if not .Required}} <span class="optional"{{template "own" .}}>({{.W.Optional}})</span>{{end}}{{end}}
 
-{{define "says"}}{{with .Says}} aria-describedby="{{.}}"{{end}}{{if and .Error (ne .Kind "multi_choice")}} aria-invalid="true"{{end}}{{end}}
+{{define "own"}}{{if .Lang}} lang="{{.W.Lang}}"{{end}}{{end}}
 
-{{define "about"}}{{with .Hint}}<p class="hint" id="{{$.ID}}-hint">{{.}}</p>{{end}}{{with .Error}}<p class="error" id="{{$.ID}}-error">{{.}}</p>{{end}}{{end}}
+{{define "says"}}{{with .Says}} aria-describedby="{{.}}"{{end}}{{if and .Error (ne .As "choices") (ne .As "ranking") (ne .As "grid")}} aria-invalid="true"{{end}}{{end}}
 
-{{define "question"}}{{$q := .}}{{if .Group}}<fieldset class="question{{if .Error}} wrong{{end}}" data-question="{{.Name}}"{{template "says" .}}{{if eq .Kind "choice"}} role="radiogroup"{{end}}>
+{{define "about"}}{{with .Help}}<p class="hint lines" id="{{$.ID}}-help">{{.}}</p>{{end}}{{with .Hint}}<p class="hint" id="{{$.ID}}-hint"{{template "own" $}}>{{.}}</p>{{end}}{{with .Error}}<p class="error" id="{{$.ID}}-error"{{template "own" $}}>{{.}}</p>{{end}}{{end}}
+
+{{define "must"}}{{if .Required}} required{{end}}{{if .Focus}} autofocus{{end}}{{end}}
+
+{{define "question"}}{{$q := .}}{{if eq .As "title"}}<div class="part"{{with .Lang}} lang="{{.}}"{{end}}><h2>{{.Label}}</h2>{{with .Help}}<p class="lines">{{.}}</p>{{end}}</div>
+{{else if .Group}}<fieldset class="question{{if .Error}} wrong{{end}}"{{with .Lang}} lang="{{.}}"{{end}}{{template "says" .}}{{if or (eq .As "choice") (eq .As "scale")}} role="radiogroup"{{end}}>
 <legend>{{.Label}}{{template "optional" .}}</legend>
 {{template "about" .}}
-{{range $i, $o := .Options}}<label class="pick" for="{{.ID}}"><input type="{{if eq $q.Kind "choice"}}radio{{else}}checkbox{{end}}" id="{{.ID}}" name="{{$q.Name}}" value="{{.Value}}"{{if .On}} checked{{end}}{{if and $q.Required (eq $q.Kind "choice")}} required{{end}}{{if and $q.Focus (eq $i 0)}} autofocus{{end}}><span>{{.Label}}</span></label>
-{{end}}</fieldset>
-{{else if eq .Kind "checkbox"}}<div class="question{{if .Error}} wrong{{end}}" data-question="{{.Name}}">
-<label class="pick" for="{{.ID}}"><input type="checkbox" id="{{.ID}}" name="{{.Name}}" value="yes"{{if .Value}} checked{{end}}{{if .Required}} required{{end}}{{if .Focus}} autofocus{{end}}{{template "says" .}}><span>{{.Label}}{{template "optional" .}}</span></label>
-{{template "about" .}}</div>
-{{else}}<div class="question{{if .Error}} wrong{{end}}" data-question="{{.Name}}">
-<label for="{{.ID}}">{{.Label}}{{template "optional" .}}</label>
+{{if eq .As "scale"}}<div class="scale">{{range $i, $o := .Options}}<label><input type="radio" id="{{.ID}}" name="{{$q.ID}}" value="{{.Value}}"{{if .On}} checked{{end}}{{if $q.Required}} required{{end}}{{if and $q.Focus (eq $i 0)}} autofocus{{end}}><span>{{.Label}}</span></label>{{end}}</div>
+{{if or .Low .High}}<p class="ends hint"><span>{{.Low}}</span><span>{{.High}}</span></p>{{end}}
+{{else if eq .As "ranking"}}{{range $i, $r := .Rows}}<label class="rank"><select id="{{.ID}}" name="{{.ID}}" data-rank="{{$q.ID}}" aria-label="{{$q.W.Place}}: {{.Label}}"{{if and $q.Focus (eq $i 0)}} autofocus{{end}}><option value="">–</option>{{range .Options}}<option{{if .On}} selected{{end}}>{{.Value}}</option>{{end}}</select><span>{{.Label}}</span></label>
+{{end}}{{else if eq .As "grid"}}{{range $i, $r := .Rows}}<div class="line" role="radiogroup" aria-labelledby="{{.ID}}"><p id="{{.ID}}">{{.Label}}</p><div>{{range $j, $o := .Options}}<label><input type="radio" id="{{.ID}}" name="{{$r.ID}}" value="{{.Value}}"{{if .On}} checked{{end}}{{if and $q.Focus (eq $i 0) (eq $j 0)}} autofocus{{end}}><span>{{.Label}}</span></label>{{end}}</div></div>
+{{end}}{{else}}{{range $i, $o := .Options}}<label class="pick"><input type="{{if eq $q.As "choice"}}radio{{else}}checkbox{{end}}" id="{{.ID}}" name="{{$q.ID}}" value="{{.Value}}"{{if .On}} checked{{end}}{{if and $q.Required (eq $q.As "choice")}} required{{end}}{{if and $q.Focus (eq $i 0)}} autofocus{{end}}><span>{{.Label}}</span></label>
+{{end}}{{end}}</fieldset>
+{{else}}<div class="question{{if .Error}} wrong{{end}}"{{with .Lang}} lang="{{.}}"{{end}}>
+{{if eq .As "tick"}}<label class="pick"><input type="checkbox" id="{{.ID}}" name="{{.ID}}" value="yes"{{if .Value}} checked{{end}}{{template "must" .}}{{template "says" .}}><span>{{.Label}}{{template "optional" .}}</span></label>
+{{template "about" .}}{{else}}<label for="{{.ID}}">{{.Label}}{{template "optional" .}}</label>
 {{template "about" .}}
-{{if .AsLines}}<textarea id="{{.ID}}" name="{{.Name}}" rows="3" data-max="{{.Max}}"{{if .Required}} required{{end}}{{if .Focus}} autofocus{{end}}{{template "says" .}}>
-{{.Value}}</textarea><p class="error" data-over hidden></p>
-{{else if eq .Kind "choice"}}<select id="{{.ID}}" name="{{.Name}}"{{if .Required}} required{{end}}{{if .Focus}} autofocus{{end}}{{template "says" .}}><option value="">{{.W.Choose}}</option>{{range .Options}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-{{else}}<input type="{{if eq .Kind "email"}}email{{else if eq .Kind "date"}}date{{else}}text{{end}}" id="{{.ID}}" name="{{.Name}}" value="{{.Value}}"{{with .Mode}} inputmode="{{.}}"{{end}}{{with .Autocomplete}} autocomplete="{{.}}"{{end}}{{if .Required}} required{{end}}{{if .Focus}} autofocus{{end}}{{template "says" .}}>
-{{end}}</div>
+{{if eq .As "long"}}<textarea id="{{.ID}}" name="{{.ID}}" rows="3" data-max="{{.Max}}"{{template "must" .}}{{template "says" .}}>
+{{.Value}}</textarea>{{else if eq .As "list"}}<select id="{{.ID}}" name="{{.ID}}"{{template "must" .}}{{template "says" .}}><option value="">{{.W.Choose}}</option>{{range .Options}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+{{else}}<input type="{{.Type}}" id="{{.ID}}" name="{{.ID}}" value="{{.Value}}"{{with .Max}} data-max="{{.}}"{{end}}{{with .Mode}} inputmode="{{.}}"{{end}}{{with .Autocomplete}} autocomplete="{{.}}"{{end}}{{template "must" .}}{{template "says" .}}>
+{{end}}{{if .Max}}<p class="error" data-over role="status"{{template "own" .}}></p>{{end}}{{end}}</div>
 {{end}}{{end}}

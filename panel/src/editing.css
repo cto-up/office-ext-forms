@@ -1,0 +1,72 @@
+.sheet{max-width:none;min-height:0;padding:2rem 2.5rem 2.5rem}
+.sheet.small{padding-block:1.5rem}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ol{margin:1.5rem -1rem 0;padding:0;list-style:none}
+li{position:relative}
+li.held{z-index:2;pointer-events:none}
+li.held>div{box-shadow:0 .5rem 1.5rem rgb(0 0 0/.25);background:var(--paper)}
+li:is(.before,.after)::before{content:"";position:absolute;z-index:3;left:.5rem;right:.5rem;top:-2px;height:4px;border-radius:2px;background:var(--act)}
+li.after::before{top:auto;bottom:-2px}
+.dragging{user-select:none}
+:is(ol .question,ol .part){position:relative;margin:0;padding:.75rem 1rem;border:1px solid transparent;border-radius:.75rem}
+ol .part{margin-top:1rem;border-top-color:var(--faint)}
+:is(ol .question,ol .part):hover{border-color:var(--faint)}
+:is(ol .question,ol .part).open{border-color:var(--act);box-shadow:inset 4px 0 var(--act);background:var(--paper)}
+.handle{position:absolute;top:.375rem;right:.25rem;display:grid;place-items:center;width:2.75rem;height:2.75rem;color:var(--soft);cursor:grab;touch-action:none;user-select:none}
+.dragging .handle{cursor:grabbing}
+
+/* A text is as high as its copy, which nobody sees. */
+.words{display:grid}
+.words::after{content:attr(data-text) " ";visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word}
+.words>textarea{min-height:0;max-height:none;resize:none;overflow:hidden;overflow-wrap:break-word;color:inherit}
+.words::after,.words>textarea{grid-area:1/1;min-width:0;margin:0;padding:.25rem .375rem;border:1px solid transparent;border-radius:.375rem;background:none;font:inherit;letter-spacing:inherit}
+.words>.error{grid-row:2;font-size:.9375rem}
+.words:not(.box,.choice)>textarea{margin-left:-.375rem;width:calc(100% + .75rem)}
+.words:not(.box,.choice)::after{margin-inline:-.375rem}
+.words>textarea:hover{border-color:var(--faint)}
+.words>textarea:focus{outline:0;border-color:var(--act);box-shadow:0 0 0 1px var(--act)}
+.words>[aria-invalid=true]{border:1px solid var(--bad)}
+textarea::placeholder{color:var(--soft);opacity:1}
+.title,.like-title{font-size:1.75rem;font-weight:700;line-height:1.2;letter-spacing:-.01em}
+.intro{margin-top:.5rem}
+.label{padding-right:2.5rem;font-weight:600}
+.part-title{padding-right:2.5rem;font-size:1.25rem;font-weight:700}
+.help{font-size:.9375rem;color:var(--soft)}
+.box::after,.box>textarea,.choice::after,.choice>textarea{padding:.5rem .625rem;border-color:var(--line)}
+.box::after,.choice::after{border-color:transparent}
+
+.choice-row{display:flex;align-items:center;gap:.5rem;margin-top:.375rem}
+.choice-row>.words{flex:1;min-width:0}
+.choice-row>input{flex:none;width:1.25rem;height:1.25rem;margin:0}
+h3{margin:1rem 0 0;font-size:.9375rem}
+.answer{margin-top:.25rem}
+.board .label textarea::placeholder{color:var(--ink)}
+.answer .pick{display:flex}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-top:.75rem}
+.fields>*{font-size:.9375rem;font-weight:400}
+.fields :is(input,select){margin-top:.25rem}
+.more>.hint{margin-top:.5rem}
+
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;margin-top:.75rem;padding-top:.75rem;border-top:1px solid var(--faint)}
+:is(ol .question,ol .part):not(.open)>.tools{padding:0;border:0;color:var(--soft)}
+.tools .kind{width:auto;max-width:100%;min-height:2.75rem;margin:0}
+.tick{display:flex;align-items:center;gap:.5rem;min-height:2.75rem;font-size:1rem;font-weight:400;cursor:pointer}
+.tick input{flex:none;width:1.25rem;height:1.25rem;margin:0;accent-color:var(--act)}
+.end{display:flex;gap:.25rem;margin-left:auto}
+button.tool{width:auto;min-height:2.75rem;padding:.25rem .75rem;border:1px solid transparent;background:none;color:var(--act);font-weight:500}
+button.tool:hover{background:var(--faint);filter:none}
+button.icon{min-width:2.75rem;padding:0;color:var(--ink)}
+button[aria-disabled=true]{opacity:.4;cursor:default}
+button.tool.delete{color:var(--bad)}
+.asking{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.75rem;padding:.75rem;border:1px solid var(--bad);border-radius:.5rem;background:var(--bad-ground)}
+.asking p{flex-basis:100%}
+.asking .tool{border-color:currentcolor}
+
+button.add{width:100%;margin-top:.75rem;border:1px dashed var(--line);background:none;color:var(--act)}
+button.add:hover{background:var(--faint);filter:none}
+button.add:disabled{opacity:.5;cursor:default}
+.ours{margin:1.75rem 0}
+.like-label{font-weight:600}
+.note{margin-top:.5rem;font-size:.9375rem;color:var(--soft)}
+.end-of-form .hint{margin-top:1rem}
+@media (max-width:640px){.sheet{padding:1.25rem 1.125rem 1.75rem}ol{margin-inline:-.625rem}:is(ol .question,ol .part){padding-inline:.625rem}}

@@ -24,8 +24,29 @@ const VARS = {
   input: "215 16% 58%",
   ring: "222 70% 42%",
 };
+const DARK = {
+  ...VARS,
+  background: "222 30% 9%",
+  foreground: "215 25% 92%",
+  card: "222 26% 12%",
+  popover: "222 26% 14%",
+  "popover-foreground": "215 25% 92%",
+  muted: "222 22% 16%",
+  "muted-foreground": "215 16% 70%",
+  accent: "222 22% 20%",
+  "accent-foreground": "215 25% 92%",
+  primary: "217 90% 72%",
+  "primary-foreground": "222 47% 11%",
+  destructive: "0 85% 72%",
+  "destructive-foreground": "222 47% 11%",
+  error: "0 85% 75%",
+  border: "222 18% 26%",
+  input: "222 14% 46%",
+  ring: "217 90% 72%",
+};
+
 /** Opens the page Forms in a frame as Office's, on the service of the tests. */
-export async function openForms(page: Page, { person = "ana", locale = "en", path = "" } = {}) {
+export async function openForms(page: Page, { person = "ana", locale = "en", path = "", dark = false } = {}) {
   await page.exposeFunction("ask", async (command: string, input: unknown) => {
     const res = await page.request.post("/run", {
       data: { person, command, input: input ?? {} },
@@ -43,9 +64,10 @@ export async function openForms(page: Page, { person = "ana", locale = "en", pat
     BUNDLE: readFileSync(at("../../apps/ctoup_forms_page/index.html"), "utf8"),
     LOCALE: locale,
     PATH: path,
-    VARS,
+    IS_DARK: dark,
+    VARS: dark ? DARK : VARS,
   };
-  await page.setContent(`<!doctype html><title>office</title><body style="margin:0">
+  await page.setContent(`<!doctype html><title>office</title><meta name="viewport" content="width=device-width"><body style="margin:0">
 <iframe sandbox="allow-scripts" allow="fullscreen" title="Forms" style="display:block;width:100vw;height:100vh;border:0"></iframe>
 <script>Object.assign(window, ${JSON.stringify(values).replace(/</g, "\\u003c")});</script>
 <script>${js.outputFiles[0].text.replace(/<\/script/g, "<\\/script")}</script>`);

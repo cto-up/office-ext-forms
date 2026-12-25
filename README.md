@@ -1,6 +1,6 @@
 # Forms
 
-The extension `com.ctoup.forms` of Office: people without an account answer a public form, and each answer is a card on the board of a team, with its values in the board's fields.
+The extension `com.ctoup.forms` of Office: people without an account answer a public form, and each answer is a card on the board of a team. A question fills a field of the board, or is one of the form's own, and its answer is then in the description of the card.
 
 To use it: [Receive requests with a form](docs/receive-requests-with-a-form.md).
 
@@ -59,13 +59,23 @@ OFFICE_EXT_TEST_DSN='postgres://role:…@127.0.0.1/db' go test -count=1 ./...
 | What | Limit | Over it |
 | --- | --- | --- |
 | Title, introduction, thank-you message | 100, 1,000 and 500 characters (`maxTitle`, `maxIntro`, `maxThanks`) | Refused, kept on the page |
-| Questions of a form | 20 (`maxQuestions`) | Refused |
+| Questions of a form | 100 (`maxQuestions`) | Refused |
+| A question, its help text | 200 and 500 characters (`maxLabel`, `maxHelp`) | Refused, kept on the page |
+| Choices of a question; lines and answers of a grid | 50; 20 and 10 (`maxChoices`, `maxRows`, `maxColumns`) | Refused, kept on the page |
+| A choice, a line, the words at an end of a scale | 200, 200 and 40 characters (`maxChoice`, `maxEnd`) | Refused, kept on the page |
+| A scale; the bounds of a number | From 0 or 1 to 10 (`maxScale`); 1,000,000,000,000,000 either side (`maxBound`) | Refused |
+| A form, all its words | 50 KB (`maxForm`) | Refused, kept on the page |
 | Forms of a team | 100 (`maxForms`) | Refused |
-| A text, a number as typed, an email address | 500, 30 and 254 characters (`maxText`, `maxTypedNumber`, `maxAddress`) | Refused beside the question, kept |
-| Choices picked in one question | 20 (`maxPicked`) | Refused, kept |
-| An answer, all its values | 15 KB (`maxAnswer`) | Refused, kept |
+| A short text, a long text, a text field of the board | 200, 4,000 and 500 characters (`maxShort`, `maxLong`, `maxText`) | Refused beside the question, kept |
+| An email address, a phone number, a link, a number as typed | 254, 30, 1,000 and 30 characters (`maxAddress`, `maxPhone`, `maxLink`, `maxTypedNumber`) | Refused beside the question, kept |
+| Choices picked in one question of the board | 20 (`maxPicked`) | Refused, kept |
+| An answer, all its values | 15 KB, and 12,000 characters in the description of the card (`maxAnswer`, `maxQuoted`) | Refused, kept |
 | An answer as a browser sends it | 1 MB (`maxSent`) | Refused; Back shows what was typed |
 | Answers | 5 an hour from one email address, 60 an hour from one network, 200 a day for an organization (`ceilings`) | Refused with when to try again, kept, counted for the author |
+
+> Note: the page Forms saves what is typed by itself, in few changes: Office takes 60 an hour from one person. The first 20 of an hour go at most every 5 seconds, the next ones every 100 seconds, or with **Save now** (`panel/src/draft.ts`).
+
+> Note: a save sends only what changed. Two people who edit one form keep each other's questions; for the same text, the last one saved stays.
 
 ## What it keeps
 

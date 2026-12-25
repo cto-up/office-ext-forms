@@ -1,55 +1,66 @@
 # Receive requests with a form
 
-Anybody with the link asks your team for something, without an account. Each answer is a card on your board.
+**When:** people without an account ask your team for something, and you want each request as a card.
 
-## Share your first form
+**Outcome:** a page at your organization's address, that anyone answers from a phone, made in two minutes. Each answer is a card on the team's board.
 
-1. Open **Forms** in your team, and select **New form**.
-   Check: a form with one question, **Message**, is on the left, and what people see is on the right.
-2. Write a **Title**, and an **Introduction** that says when you reply.
-   Check: the right side shows them as you type.
-3. Under **Add a question**, select the fields of your board to ask. Tick **Required** on those you cannot do without.
-   Check: each question is on the right side.
+## Make the form
 
-   > Note: to ask something else, add a field to your board first. The email address is always asked.
+1. In the menu of the team, select **Forms**, then **New form**.
+2. Select a form that is ready, such as **Client request**, or type your first question and select **Start**.
+   Check: the form is on the screen as people will see it.
+3. Type its title, and an introduction that says when you reply. Select any text to change it.
+   Check: **Saved** is at the top. There is nothing else to save.
+4. Press Enter in a question, or select **Add a question**, and type the next one.
+   Check: the kind of answer is proposed from your words: "What is your email?" gives **Email**. Pick another in the list if it is not right.
+5. To move a question, drag its dots, or select it, then the arrows.
 
-4. Select **Try it**, answer as a visitor would, and select **Send**.
-   Check: a card marked **Test** opens there, with your answers in its fields. **Delete it** removes it from the board.
-5. Select **Copy** beside **Address to share**, and give the address to people.
-   Check: the address shows your form in a private window, with the name and logo of your organization.
+> Note: to fill a field of the card, pick it under **A field of your board** in the same list. The other answers are in the description of the card.
 
-## Answer a request
+> Note: the form always asks for an email address, so that you can answer. The card shows it under **From (not checked)**: anyone may type any address.
 
-1. Open the new card on your board. Each one is given to whoever made the form, who is told.
-   Check: **From (not checked)** has the address they gave.
+## Try it, then share it
 
-   > Note: nobody checked that this address is theirs. Send nothing private to it before you know.
+1. Select **Try it**, answer as people would, and select **Send**.
+   Check: a card marked **Test** opens beside the form, with your answers.
+2. Select **Delete it**.
+3. Select **Share**.
+   Check: **Link copied** is shown. Paste the link where people will find it, or show the QR code.
 
-## Change a form
+> Note: whoever made the form is told of each answer, with a link to its card.
 
-1. Open it in **Forms**, change it, and select **Save**.
-   Check: **Saved** is at the top, and the same address shows the change.
+## Change a form that has answers
 
-> Note: when a field is renamed or its choices change, the form follows. When a field is archived, the form leaves its question out, and says so when you open it.
+1. Open it in **Forms**, and change it.
+   Check: the same link shows the change within seconds.
+2. If you remove a question or change its kind, read what it does, then confirm.
+   Check: the cards you have keep every answer.
+
+> Note: two people can edit one form at once. Each keeps the other's questions.
 
 ## Close a form
 
-1. Open it in **Forms**, select the three dots, then **Delete this form**.
-   Check: its address says "This form is closed". The cards stay on your board.
+1. Open it, select the three dots, then **Delete this form**.
+   Check: its link says "This form is closed". The cards stay on your board.
 
-## When something is refused
+## When something is not right
 
 | You see | Do |
 | --- | --- |
-| "answers were refused in the last 7 days" | Nothing: each person was told when to try again. The limits are 5 an hour from one email address, 60 an hour from one network, 200 a day for your organization |
+| **Not saved** | Read the sentence at the top: it gives the limit and what to remove. What you typed is kept |
+| **Not saved yet** | Nothing: it is saved by itself a little later. **Save now** does it at once |
+| "answers were refused in the last 7 days" | Nothing: each person was told when to try again. 5 an hour are taken from one email address, 60 an hour from one network, 200 a day for the organization |
 | "answer waits for its card" | Nothing: Forms tries again by itself |
-| "Somebody else saved this form while you changed it" | Copy your text, select **Open the last version**, and make your change again |
+| "is no longer a field of the board" | Pick another kind, or remove the question: people do not see it |
+| **This page is closed for now**, on every form | An administrator turned Forms off or removed it. Forms, links and answers are back once it is on again |
 
 ## Limits
 
 | What | Limit |
 | --- | --- |
 | Title, introduction, thank-you message | 100, 1,000 and 500 characters |
-| Questions | 20 a form |
-| A text answer | 500 characters |
+| Questions | 100 a form |
+| A question, its help text | 200 and 500 characters |
+| Choices | 50 a question, of 200 characters; a grid has 20 lines and 10 answers |
+| An answer | 200 characters for a short text, 4,000 for a long one, 12,000 in all |
 | Forms | 100 a team |

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from "vue";
-import { refusedIn, type Form, type Office, type Summary } from "./service";
+import type { Draft } from "./draft";
+import { refusedIn, type Office, type Summary } from "./service";
 import type { en } from "./words";
 
-const { app, w, drafts } = defineProps<{
+const { app, w, unsaved } = defineProps<{
   app: Office;
   w: typeof en;
-  drafts: Map<string, Form>;
+  unsaved: Draft[];
 }>();
 const emit = defineEmits<{ open: [id: string]; make: [] }>();
 
@@ -16,11 +17,11 @@ const state = ref("loading");
 const items = computed(() =>
   (forms.value ?? []).map((f) => ({
     id: f.id,
-    title: drafts.get(f.id)?.title || f.title,
+    title: f.title.trim() || w.untitled,
     text: [w.answers(f.answers), refusedIn(f) && w.refused(refusedIn(f))]
       .filter(Boolean)
       .join(" · "),
-    note: drafts.has(f.id) ? w.notSaved : "",
+    note: unsaved.some((d) => d.mine.id === f.id) ? w.notSavedYet : "",
   }))
 );
 

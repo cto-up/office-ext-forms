@@ -99,7 +99,7 @@ func (s *service) Usage(ctx context.Context, in officeext.Installation) ([]offic
 
 func (s *service) Commands() map[string]officeext.Command {
 	return map[string]officeext.Command{
-		"ctoup_forms_list": s.list, "ctoup_forms_open": s.open, "ctoup_forms_save": s.save,
+		"ctoup_forms_list": s.list, "ctoup_forms_open": s.open, "ctoup_forms_page": s.page, "ctoup_forms_save": s.save,
 		"ctoup_forms_try": s.try, "ctoup_forms_delete_test": s.deleteTest, "ctoup_forms_delete": s.delete,
 	}
 }

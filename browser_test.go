@@ -64,7 +64,7 @@ func TestForTheBrowser(t *testing.T) {
 		out := []map[string]any{}
 		for _, c := range r.office.Cards() {
 			if _, is := gone.Load(c.ID); !is {
-				out = append(out, map[string]any{"id": c.ID, "title": c.Title(), "need": c.Field("need"), "from": c.Field(fieldFrom)})
+				out = append(out, map[string]any{"id": c.ID, "title": c.Title(), "need": c.Field("need"), "text": c.Description(), "from": c.Field(fieldFrom)})
 			}
 		}
 		_ = json.NewEncoder(w).Encode(out)
