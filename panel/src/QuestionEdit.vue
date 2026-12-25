@@ -2,6 +2,8 @@
 import { computed, ref } from "vue";
 import Answer from "./Answer.vue";
 import Choices from "./Choices.vue";
+import { said, sourcesFor } from "./conditions";
+import Conditions from "./Conditions.vue";
 import { useEditing } from "./context";
 import { KINDS, type Kind, type Question } from "./service";
 import Words from "./Words.vue";
@@ -40,13 +42,28 @@ const name = computed(() => q.label || field.value?.label || q.fieldLabel);
 const lists = computed(() =>
   ["choice", "choices", "list", "ranking", "grid"].includes(q.kind)
 );
+const sources = computed(() => sourcesFor(q, editing.questions, editing.fields));
+/** Its condition in words, "" when one of its parts is gone. */
+const condition = computed(() =>
+  q.show && !q.reply ? (said(q.show, sources.value, w) ?? "") : undefined
+);
+const room = computed(() =>
+  Math.max(
+    1,
+    limits.files -
+      editing.questions.reduce(
+        (sum, o) => sum + (o.kind === "file" && o.id !== q.id ? (o.max ?? 1) : 0),
+        0
+      )
+  )
+);
 const missing = computed(
   () =>
     lists.value &&
     (!q.choices.some((c) => c.label.trim()) ||
       (q.kind === "grid" && !q.rows.some((r) => r.label.trim())))
 );
-const fill = (sentence: string, ...values: (number | null)[]) =>
+const fill = (sentence: string, ...values: (number | string | null)[]) =>
   values.reduce<string>((s, n) => s.replace(/%[ds]/, String(n)), sentence);
 /** What the page says of the answers it takes. */
 const hint = computed(() => {
@@ -62,6 +79,12 @@ const hint = computed(() => {
       return page.ranking;
     case "grid":
       return page.grid;
+    case "file": {
+      const kinds = q.accept.map((k) => editing.fileKinds[k]).join(", ");
+      return (q.max ?? 1) === 1
+        ? fill(page.oneFile, limits.fileMegabytes, kinds)
+        : fill(page.manyFiles, q.max, limits.fileMegabytes, kinds);
+    }
   }
   return "";
 });
@@ -145,6 +168,8 @@ function bound(at: "min" | "max", e: Event) {
     <p v-if="hint && !open" class="hint">{{ hint }}</p>
     <p v-if="gone" class="error">{{ w.boardGone(q.fieldLabel) }}</p>
     <p v-else-if="missing && !open" class="error">{{ w.choicesMissing }}</p>
+    <p v-if="condition === ''" class="error">{{ w.conditionBroken }}</p>
+    <p v-else-if="condition && !open" class="condition">{{ w.shownWhen }} {{ condition }}</p>
 
     <template v-if="open && lists">
       <template v-if="q.kind === 'grid'">
@@ -221,6 +246,25 @@ function bound(at: "min" | "max", e: Event) {
           </select></label
         >
       </div>
+      <div v-else-if="q.kind === 'file'" class="fields">
+        <fieldset>
+          <legend>{{ w.takes }}</legend>
+          <label v-for="(label, k) in editing.fileKinds" :key="k" class="tick"
+            ><input
+              v-model="q.accept"
+              type="checkbox"
+              :value="k"
+              :disabled="q.accept.length === 1 && q.accept[0] === k"
+            />{{ label }}</label
+          >
+        </fieldset>
+        <label
+          >{{ w.most
+          }}<select :value="q.max ?? 1" @change="bound('max', $event)">
+            <option v-for="n in Math.max(room, q.max ?? 1)" :key="n">{{ n }}</option>
+          </select></label
+        >
+      </div>
       <p v-else-if="field" class="hint">{{ w.boardHint }}</p>
       <template v-else-if="q.kind === 'email'">
         <label class="tick"
@@ -228,6 +272,7 @@ function bound(at: "min" | "max", e: Event) {
         >
         <p v-if="q.reply" class="hint">{{ w.replyHint }}</p>
       </template>
+      <Conditions v-if="!q.reply && (q.show || sources.length)" v-model="q.show" :q />
     </div>
 
     <div v-if="open || proposed" class="tools">

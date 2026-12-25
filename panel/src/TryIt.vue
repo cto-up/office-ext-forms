@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { inject, nextTick, ref, useTemplateRef } from "vue";
+import { inject, ref, useTemplateRef } from "vue";
 import { counted } from "./draft";
 import Preview from "./Preview.vue";
-import type { Answers, Office, TestCard, Tried } from "./service";
+import type { Office, TestCard, Tried } from "./service";
 import type { en } from "./words";
 
 /** The whole way of a visitor, by the author: the same page, a card marked Test. */
@@ -29,28 +29,36 @@ async function start() {
   }
 }
 
-async function send(answers: Answers) {
-  if (busy.value) return;
+async function send(body: FormData) {
   busy.value = true;
   problem.value = "";
   counted();
   try {
+    const answers: Record<string, string[]> = {};
+    for (const [name, value] of body) (answers[name] ??= []).push(String(value));
+    const files = Object.values(answers).flat().filter((v) => picked.has(v));
     const t = await app.run<Tried>("ctoup_forms_try", {
       id,
       answers: JSON.stringify(answers),
+      ...(files.length ? { files } : {}),
     });
-    page.value = t.page;
     card.value = t.card;
     sent.value = !!t.card;
-    if (!t.card) return;
-    await nextTick();
     // After the page has taken the focus, as it does for a visitor.
-    setTimeout(() => result.value?.focus());
+    if (t.card) setTimeout(() => result.value?.focus());
+    return { html: t.page, done: !!t.card };
   } catch (e) {
-    problem.value = refusal(e);
+    throw { sentence: refusal(e) };
   } finally {
     busy.value = false;
   }
+}
+
+const picked = new Set<string>();
+async function pick(max: number) {
+  const files = await app.pickFiles({ max }).catch(() => []);
+  for (const f of files) picked.add(f.id);
+  return files;
 }
 
 async function deleteCard() {
@@ -100,7 +108,7 @@ void start();
       <office-button v-if="sent" @click="start">{{ w.tryAgain }}</office-button>
     </aside>
     <main>
-      <Preview v-if="page" :page @send="send" />
+      <Preview v-if="page" :page :send :pick />
       <p v-else-if="!problem" class="start muted" role="status">{{ w.loading }}</p>
     </main>
   </div>

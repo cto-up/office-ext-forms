@@ -55,6 +55,8 @@ type value struct {
 type answer struct {
 	Email  string  `json:"email"`
 	Values []value `json:"values"`
+	// files are those to join to the card.
+	files []string
 }
 
 // readAnswer checks what a visitor sent. wrong has a sentence for each question
@@ -62,7 +64,12 @@ type answer struct {
 func readAnswer(typed url.Values, asks []ask, w words) (a answer, wrong map[string]string, all string) {
 	wrong = map[string]string{}
 	quoted := 0
+	given := map[string][]string{}
 	for _, q := range asks {
+		if !q.Show.holds(given) {
+			continue
+		}
+		given[q.ID] = q.given(typed)
 		if q.as == askTitle {
 			continue
 		}
@@ -82,6 +89,9 @@ func readAnswer(typed url.Values, asks []ask, w words) (a answer, wrong map[stri
 				one.Key, one.Kind, one.Value = q.on.Key, q.on.Kind, v
 			}
 			a.Values = append(a.Values, one)
+			for _, f := range q.sent {
+				a.files = append(a.files, f.ID)
+			}
 			quoted += utf8.RuneCountInString(quote(shown))
 		}
 	}
@@ -152,6 +162,9 @@ func (q ask) read(typed url.Values, w words) (v any, shown, wrong string) {
 		return q.readRanking(typed, w)
 	case askGrid:
 		return q.readGrid(typed, w)
+	case askFile:
+		shown, wrong = q.readFiles(w)
+		return nil, shown, wrong
 	}
 	one := clean(typed.Get(q.input))
 	if one == "" {

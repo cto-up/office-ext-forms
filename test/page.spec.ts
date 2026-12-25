@@ -31,9 +31,10 @@ const opened = (more: Partial<OpenForm> = {}, form: object = {}) =>
     fields: [{ key: "budget", label: "Budget", kind: "number", choices: null }],
     org: "Acme",
     logo: "",
-    counts: { answers: 0, waiting: 0, refused: {} },
-    limits: { title: 100, intro: 1000, thanks: 500, questions: 100, label: 200, help: 500, choices: 50, choice: 200, rows: 20, columns: 10, end: 40, scale: 10 },
-    words: { optional: "optional", send: "Send", email: "Your email address" },
+    counts: { answers: 0, waiting: 0, files: 0, refused: {} },
+    limits: { title: 100, intro: 1000, thanks: 500, questions: 100, label: 200, help: 500, choices: 50, choice: 200, rows: 20, columns: 10, end: 40, scale: 10, files: 5, fileMegabytes: 25, rules: 10, ruleValue: 200 },
+    words: { optional: "optional", send: "Send", email: "Your email address", oneFile: "1 file of %s MB: %s", manyFiles: "%d files of %s MB: %s" },
+    fileKinds: { image: "images", pdf: "PDF", document: "documents", sheet: "sheets", zip: "ZIP" },
     ...more,
   }) as unknown as OpenForm;
 
@@ -180,7 +181,7 @@ test("what somebody else changes comes in, and what is typed here stays", async 
   await show();
   await type(box(en.question), "Mine");
   others({ title: "Theirs", questions: [question({ id: "t", label: "Their question" })], order: ["t", "need"] });
-  theirs.counts = { answers: 3, waiting: 1, refused: { email: 2, robot: 1 } };
+  theirs.counts = { answers: 3, waiting: 1, files: 0, refused: { email: 2, robot: 1 } };
   refresh.forEach((cb) => cb());
   await flushPromises();
   expect(box(en.title).value).toBe("Theirs");
@@ -229,7 +230,7 @@ test("several lines pasted are several choices", async () => {
 });
 
 test("once answers came, removing a question or changing its kind says before what it does", async () => {
-  theirs = opened({ counts: { answers: 2, waiting: 0, refused: {} } });
+  theirs = opened({ counts: { answers: 2, waiting: 0, files: 0, refused: {} } });
   await show();
   expect(text()).toContain(en.answered(2));
   box(en.question).focus();
@@ -285,16 +286,20 @@ test("leaving a form saves it", async () => {
   expect(office.setUnsaved).toHaveBeenLastCalledWith(false);
 });
 
+/** What page.js needs of page.html. */
+const publicPage = (questions: string) =>
+  `<div class="sheet"><div data-problem hidden></div><form><div data-back hidden><p data-said></p><button data-again></button></div>${questions}<button data-send>Send</button><p data-sent></p></form><span data-kept hidden></span></div>`;
+
 test("trying a form saves it first, and shows the card", async () => {
   const asked: string[] = [];
   commands.ctoup_forms_save = (input) => (asked.push("save"), save(input));
   commands.ctoup_forms_page = () => (
-    asked.push("page"), { page: '<form><label for="q">Need</label><textarea id="q" name="q-need"></textarea><button data-send>Send</button></form>' }
+    asked.push("page"), { page: publicPage('<label for="q">Need</label><textarea id="q" name="q-need"></textarea>') }
   );
   commands.ctoup_forms_try = (input) => {
     asked.push("try");
     expect(JSON.parse(input.answers)).toEqual({ "q-need": ["Trees"] });
-    return { page: "<h1>Sent</h1>", card: { id: "c1", url: "u", title: "Test: New", tag: "Test", values: [{ label: "From", text: "a@b.co" }] } };
+    return { page: '<div class="sheet"><h1>Sent</h1></div>', card: { id: "c1", url: "u", title: "Test: New", tag: "Test", values: [{ label: "From", text: "a@b.co" }] } };
   };
   await show();
   await type(box(en.title), "New");
@@ -316,4 +321,50 @@ test("the list starts with what to do, in the reader's language", async () => {
   expect(page.text()).toContain(fr.start);
   await press(fr.newForm);
   expect(page.text()).toContain(fr.startFrom);
+});
+
+test("a question is asked when another has an answer, and only of those above it", async () => {
+  const yes = { key: "y", label: "Yes" };
+  theirs = opened({}, {
+    questions: [
+      { id: "urgent", kind: "choice", label: "Urgent?", choices: [yes, { key: "n", label: "No" }] },
+      { id: "when", kind: "date", label: "By when?" },
+    ].map((q) => question(q as Partial<Question>)),
+  });
+  await show();
+  box(en.question).focus();
+  await flushPromises();
+  expect(text()).not.toContain(en.showWhen);
+  box(en.question, 1).focus();
+  await flushPromises();
+  await press(en.showWhen);
+  await wait(1500);
+  expect(theirs.form.questions[1].show).toEqual({ any: false, rules: [{ question: "urgent", op: "is", value: "y" }] });
+  await press(`+ ${en.addCondition}`);
+  await type(all<HTMLSelectElement>(`select[aria-label="${en.conditionOp(2)}"]`)[0], "empty");
+  await type(all<HTMLSelectElement>(`select[aria-label="${en.allOrAny}"]`)[0], "any");
+  await wait(5000);
+  expect(theirs.form.questions[1].show).toEqual({ any: true, rules: [expect.anything(), { question: "urgent", op: "empty", value: "" }] });
+  box(en.question).focus();
+  await flushPromises();
+  expect(text()).toContain("“Urgent?” is “Yes” or “Urgent?” is empty");
+
+  await press(en.remove);
+  expect(document.querySelector("office-toast")!.shadowRoot!.textContent).toContain(en.removedRules(1));
+  await wait(5000);
+  expect(theirs.form.questions.map((q) => q.show)).toEqual([null]);
+});
+
+test("a question of files has kinds and a number, within those of an answer", async () => {
+  theirs = opened({}, { questions: [question({ id: "a", kind: "file", label: "Photos", accept: ["image"], max: 3 })] });
+  await show();
+  expect(text()).toContain("3 files of 25 MB: images");
+  box(en.question).focus();
+  await flushPromises();
+  await press(`+ ${en.add}`);
+  await type(box(en.question, 1), "Attach your plan");
+  await wait(1500);
+  expect(theirs.form.questions[1]).toMatchObject({ kind: "file", accept: ["image", "pdf", "document", "sheet"] });
+  const most = all<HTMLSelectElement>(".fields select")[0];
+  expect([...most.options].map((o) => o.value)).toEqual(["1", "2"]);
 });

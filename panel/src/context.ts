@@ -1,5 +1,5 @@
 import { inject, provide, type InjectionKey } from "vue";
-import type { Field, Limit, PageWord } from "./service";
+import type { Field, Limit, PageWord, Question } from "./service";
 import type { en } from "./words";
 
 /** What each part of the form's editor reads. */
@@ -12,6 +12,9 @@ export interface Editing {
   /** The fields that a question asks already. */
   asked: Set<string>;
   answers: number;
+  questions: Question[];
+  /** The kinds of files, by their key. */
+  fileKinds: Record<string, string>;
 }
 
 const key: InjectionKey<Editing> = Symbol("editing");

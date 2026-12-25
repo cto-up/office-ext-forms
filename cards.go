@@ -30,11 +30,14 @@ func (s *service) Work(ctx context.Context, all *officeext.Installations) error 
 	s.all.Store(all)
 	tick := time.NewTicker(s.every)
 	defer tick.Stop()
+	var files sync.WaitGroup
+	files.Go(func() { s.workOnFiles(ctx, all) })
+	defer files.Wait()
 	var forgot time.Time
 	for {
 		if time.Since(forgot) > forgetEvery {
-			if err := s.db.forgetSenders(ctx); err != nil && ctx.Err() == nil {
-				s.log.Error("the senders were not forgotten", "error", err)
+			if err := errors.Join(s.db.forgetSenders(ctx), s.db.forgetOldFiles(ctx)); err != nil && ctx.Err() == nil {
+				s.log.Error("what is past its time was not erased", "error", err)
 			} else {
 				forgot = time.Now()
 			}
@@ -60,14 +63,19 @@ func (s *service) work() {
 	}
 }
 
-func (s *service) deliver(ctx context.Context, all *officeext.Installations) (int, error) {
+func installed(ctx context.Context, all *officeext.Installations) (by map[string]officeext.Installation, ids []string, err error) {
 	list, err := all.List(ctx)
-	if err != nil {
-		return 0, err
-	}
-	by, ids := map[string]officeext.Installation{}, []string{}
+	by = map[string]officeext.Installation{}
 	for _, in := range list {
 		by[in.ID], ids = in, append(ids, in.ID)
+	}
+	return by, ids, err
+}
+
+func (s *service) deliver(ctx context.Context, all *officeext.Installations) (int, error) {
+	by, ids, err := installed(ctx, all)
+	if err != nil {
+		return 0, err
 	}
 	due, err := s.db.due(ctx, ids, atOnce)
 	if err != nil {

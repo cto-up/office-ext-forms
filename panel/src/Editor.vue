@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onUnmounted, reactive, ref, useTemplateRef } from "vue";
+import { withoutLost } from "./conditions";
 import { provideEditing } from "./context";
 import type { Draft } from "./draft";
 import { guess } from "./guess";
@@ -13,6 +14,9 @@ import Words from "./Words.vue";
 const { draft, w } = defineProps<{ draft: Draft; w: typeof en }>();
 const say = inject<(sentence: string, undo?: () => void) => void>("say")!;
 const yesNo = inject<string[]>("yesNo")!;
+
+/** What a question of files takes at first. */
+const USUAL = ["image", "pdf", "document", "sheet"];
 
 const { about } = draft;
 const form = computed(() => draft.mine);
@@ -29,6 +33,8 @@ provideEditing(
       () => new Set(questions.value.filter((q) => q.kind === "field").map((q) => q.field))
     ),
     answers: computed(() => about.counts.answers),
+    questions,
+    fileKinds: about.fileKinds,
   })
 );
 
@@ -84,7 +90,9 @@ function setKind(id: string, kind: Kind, field = "") {
     min: null,
     max: null,
     reply: kind === "email" && !asksEmail.value,
+    accept: kind === "file" ? USUAL.slice() : [],
   });
+  if (kind === "title") forgetRules();
   const two = () => [
     { key: newKey(), label: "" },
     { key: newKey(), label: "" },
@@ -93,6 +101,15 @@ function setKind(id: string, kind: Kind, field = "") {
     if (!q.choices.length) q.choices = two();
     if (kind === "grid" && !q.rows.length) q.rows = two();
   }
+}
+
+/** The conditions of the others that read a question go with it. */
+function forgetRules() {
+  const next = withoutLost(questions.value);
+  const lost = questions.value.filter((q, i) => next[i] !== q);
+  const were = lost.map((q) => [q, q.show] as const);
+  next.forEach((q, i) => (questions.value[i].show = q.show));
+  return were;
 }
 
 function pickKind(id: string, kind: Kind, field: string) {
@@ -117,11 +134,13 @@ function setLabel(id: string, label: string) {
 function remove(id: string) {
   const at = questions.value.findIndex((q) => q.id === id);
   const [gone] = questions.value.splice(at, 1);
+  const were = forgetRules();
   const near = questions.value[Math.min(at, questions.value.length - 1)];
   if (near) void go(near.id);
-  say(w.removed, () => {
+  say(were.length ? w.removedRules(were.length) : w.removed, () => {
     if (questions.value.some((q) => q.id === id)) return;
     questions.value.splice(at, 0, gone);
+    for (const [q, show] of were) q.show = show;
     void go(id);
   });
 }

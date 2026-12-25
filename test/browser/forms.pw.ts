@@ -1,51 +1,7 @@
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { en as enWords, fr as frWords } from "../../panel/src/words";
+import { axe, cards, email, here, madeWith, PHONE, violations } from "./help";
 import { openForms } from "./office-page";
-
-const axe = readFileSync(
-  createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
-  "utf8"
-);
-const PHONE = { width: 390, height: 844 };
-
-/** Tests of one worker share the service: each has an address of its own. */
-let n = 0;
-const email = () => `lea-${test.info().project.name}-${++n}@example.com`;
-
-async function cards(page: Page) {
-  return (await (await page.request.get("/cards")).json()) as {
-    id: string;
-    title: string;
-    need?: string;
-    text: string;
-    from: string;
-  }[];
-}
-
-/** The path of a link: this test's service sends it on, as Office does. */
-const here = (address: string) => new URL(address).pathname;
-
-async function madeWith(page: Page, title: string, questions: object[], person = "ana") {
-  const res = await page.request.post("/run", {
-    data: {
-      person,
-      command: "ctoup_forms_save",
-      input: {
-        change: JSON.stringify({
-          title,
-          intro: person === "zoe" ? "Dites-nous ce qu'il vous faut. Nous rappelons sous deux jours." : "Tell us what you need. We call you back within two days.",
-          thanks: "We call you on Monday.",
-          questions,
-        }),
-      },
-    },
-  });
-  const { data, sentence } = (await res.json()) as { sentence: string; data?: { form: { id: string }; address: string } };
-  if (!data) throw new Error(sentence);
-  return { ...data, address: here(data.address) };
-}
 
 /** A form that asks fields of the board. */
 const made = (page: Page, title: string, fields = ["need", "kind"]) =>
@@ -71,19 +27,10 @@ async function everyKind(page: Page, fr = false) {
     { id: "scale", kind: "scale", label: t("How easy was it?", "Était-ce facile ?"), min: 0, max: 10, low: t("Hard", "Difficile"), high: t("Easy", "Facile"), required: true },
     { id: "ranking", kind: "ranking", label: t("What matters most?", "Qu'est-ce qui compte le plus ?"), choices: list(t("Price", "Le prix"), t("Speed", "La vitesse"), t("Care", "Le soin")) },
     { id: "grid", kind: "grid", label: t("When are you there?", "Quand êtes-vous là ?"), rows: days, choices: list(t("Morning", "Matin"), t("Afternoon", "Après-midi"), t("Never", "Jamais")), required: true },
+    { id: "file", kind: "file", label: t("Your plans", "Vos plans"), max: 2, accept: ["image", "pdf"] },
     { id: "field", kind: "field", field: "kind" },
   ];
   return madeWith(page, t("Ask for a garden", "Demander un jardin"), questions, fr ? "zoe" : "ana");
-}
-
-async function violations(page: Page) {
-  await page.evaluate(axe);
-  return page.evaluate(async () => {
-    const { violations } = await (window as any).axe.run(document, {
-      runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"],
-    });
-    return violations.map((v: any) => `${v.id}: ${v.nodes[0].html}`);
-  });
 }
 
 /** The questions, as they are in the editor. */
@@ -96,7 +43,7 @@ async function wrongIn(page: Page) {
   await frame.evaluate(axe);
   return frame.evaluate(async () =>
     (await (window as any).axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] })).violations.map(
-      (v: any) => `${v.id}: ${v.nodes.map((n: any) => n.html).join(" ")}`
+      (v: any) => `${v.id}: ${v.nodes.map((n: any) => `${n.html} ${n.failureSummary}`).join(" ")}`
     )
   );
 }
@@ -258,8 +205,8 @@ for (const width of [390, 1280])
       await office.setViewportSize({ width, height: 844 });
       const app = await openForms(office, { path: form.id, dark });
       const questions = app.getByRole("textbox", { name: "Question", exact: true });
-      await expect(questions).toHaveCount(15);
-      for (const id of ["number", "choices", "scale", "grid"]) {
+      await expect(questions).toHaveCount(16);
+      for (const id of ["number", "choices", "scale", "grid", "file"]) {
         await app.locator(`[data-id="${id}"] textarea`).first().click();
         await expect(app.locator(`[data-id="${id}"] .tools`)).toBeVisible();
         expect(await wrongIn(office)).toEqual([]);
@@ -307,7 +254,7 @@ test("the public page works with a keyboard, says what to correct beside the que
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width);
   const small = await page
     .locator("input:not([type=hidden], [name=website], [type=radio], [type=checkbox]), textarea, select, .pick, button")
-    .evaluateAll((all) => all.filter((e) => e.getBoundingClientRect().height < 44).length);
+    .evaluateAll((all) => all.filter((e) => e.checkVisibility() && e.getBoundingClientRect().height < 44).length);
   expect(small).toBe(0);
 
   // WebKit leaves boxes out of Tab unless macOS is set for it.
@@ -394,6 +341,10 @@ for (const { width, dark, locale } of LOOKS)
     await visitor.setViewportSize({ width, height: 844 });
     await visitor.goto(address);
     await shot(visitor, "public");
+    await visitor.locator("input[type=file]").setInputFiles([{ name: "plan-of-the-garden.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(30 << 20) }, { name: "photo.png", mimeType: "image/png", buffer: Buffer.alloc(2_400_000) }]);
+    await shot(visitor, "public-files");
+    await visitor.getByRole("button", { name: /plan-of-the-garden/ }).click();
+    await visitor.getByRole("button", { name: /photo/ }).click();
     await visitor.locator("[data-send]").click();
     await expect(visitor.getByRole("alert")).toBeVisible();
     await shot(visitor, "public-errors");
@@ -433,4 +384,9 @@ for (const { width, dark, locale } of LOOKS)
     await shot(all, "every-kind");
     await every.locator('[data-id="grid"] textarea').first().click();
     await shot(all, "grid-open");
+    await every.locator('[data-id="file"] textarea').first().click();
+    await every.getByRole("button", { name: w.showWhen }).click();
+    await every.getByRole("button", { name: w.addCondition }).click();
+    await every.getByRole("combobox", { name: w.conditionQuestion(2) }).selectOption({ index: 1 });
+    await shot(all, "file-open");
   });

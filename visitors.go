@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,11 +21,21 @@ import (
 )
 
 const (
-	// maxSent is a whole answer as a browser sends it, over what a form takes:
-	// a text that is too long comes back to whoever typed it.
-	maxSent  = 1 << 20
-	maxID    = 40
-	markLast = 7 * 24 * time.Hour
+	// maxSent is a whole answer as a browser sends it, without its files, over
+	// what a form takes: a text that is too long comes back to whoever typed it.
+	maxSent = 1 << 20
+	// maxBody leaves room for one file too many of the largest size, so that the
+	// visitor reads why.
+	maxBody = (maxFiles+1)*maxFile + maxSent
+	// partCost is what each part counts for in maxSent, beside its text.
+	partCost = 100
+	// atOnceSent is how many answers with files this service reads at once.
+	atOnceSent = 30
+	// silence is how long a visitor may send nothing, and sendLimit all of it.
+	silence   = 30 * time.Second
+	sendLimit = 15 * time.Minute
+	maxID     = 40
+	markLast  = 7 * 24 * time.Hour
 )
 
 // link is the address a visitor opened: a form of one organization.
@@ -37,6 +49,8 @@ func (l link) path() string { return "/public/" + l.in.ID + "/" + l.id }
 
 // ServePublic answers people who are not signed in.
 func (s *service) ServePublic(w http.ResponseWriter, r *http.Request, in officeext.Installation) {
+	// The page's script sends the answer from there, and follows it to its thanks.
+	w.Header().Set("Access-Control-Allow-Origin", "null")
 	id, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	l, method := link{in, id}, r.Method
 	if method == http.MethodHead {
@@ -74,6 +88,7 @@ func closedView(w words, org string, logo template.URL) pageView {
 
 // answer writes a page. It runs without the origin of its address, so its
 // script reaches no cookie and no storage, and it is in no other site's frame.
+// It sends the answer itself, to its own address only.
 func (s *service) answer(w http.ResponseWriter, r *http.Request, status int, p pageView) {
 	p.Nonce, p.CSS, p.JS = rand.Text(), template.CSS(pageCSS), template.JS(pageJS)
 	html, err := draw("page", p)
@@ -84,7 +99,7 @@ func (s *service) answer(w http.ResponseWriter, r *http.Request, status int, p p
 	}
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", fmt.Sprintf("default-src 'none'; img-src 'self'; style-src 'nonce-%s'; script-src 'nonce-%s'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms allow-scripts", p.Nonce, p.Nonce))
+	h.Set("Content-Security-Policy", fmt.Sprintf("default-src 'none'; img-src 'self'; style-src 'nonce-%s'; script-src 'nonce-%s'; form-action 'self'; connect-src %s; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms allow-scripts", p.Nonce, p.Nonce, ownAddress(r)))
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Robots-Tag", "noindex")
 	h.Set("Referrer-Policy", "no-referrer")
@@ -101,6 +116,17 @@ func (s *service) answer(w http.ResponseWriter, r *http.Request, status int, p p
 	zip := gzip.NewWriter(w)
 	_, _ = io.WriteString(zip, html)
 	_ = zip.Close()
+}
+
+var hostRe = regexp.MustCompile(`^[A-Za-z0-9.\[\]:-]+$`)
+
+// ownAddress is this service's, for the page's script: Safari does not take a
+// page without an origin to be at 'self'. In a policy, http is https too.
+func ownAddress(r *http.Request) string {
+	if !hostRe.MatchString(r.Host) {
+		return "'self'"
+	}
+	return "'self' http://" + r.Host
 }
 
 // opened is a form somebody may answer, with whose it is.
@@ -175,42 +201,179 @@ func (s *service) logo(w http.ResponseWriter, r *http.Request, l link) {
 	_, _ = w.Write(b.Logo)
 }
 
+// sent is an answer as it arrived.
+type sent struct {
+	typed url.Values
+	// files are those of each question, by the name of its input.
+	files map[string][]sentFile
+	// noRoom says that some were not kept, for the ceiling of the organization.
+	noRoom bool
+}
+
+func (t sent) ids() (out []string) {
+	for _, all := range t.files {
+		for _, f := range all {
+			if f.ID != "" {
+				out = append(out, f.ID)
+			}
+		}
+	}
+	return out
+}
+
+// says tells one answer from another, with token and names of files.
+func (t sent) says() string {
+	var names []string
+	for input, all := range t.files {
+		for _, f := range all {
+			names = append(names, input, f.Name, strconv.FormatInt(f.Size, 10))
+		}
+	}
+	slices.Sort(names)
+	return t.typed.Encode() + strings.Join(names, "/")
+}
+
+// give has each question hold the files somebody sent for it.
+func (t sent) give(asks []ask) {
+	for i := range asks {
+		asks[i].sent = t.files[asks[i].input]
+	}
+}
+
+// slowBody lets a visitor take the time a large file needs, where the kit gives
+// a request 15 seconds, and ends a sender who stopped.
+type slowBody struct {
+	io.ReadCloser
+	on  *http.ResponseController
+	end time.Time
+}
+
+func (b slowBody) Read(p []byte) (int, error) {
+	at := time.Now().Add(silence)
+	if at.After(b.end) {
+		at = b.end
+	}
+	_ = b.on.SetReadDeadline(at)
+	_ = b.on.SetWriteDeadline(at.Add(silence))
+	return b.ReadCloser.Read(p)
+}
+
+var errBusy = errors.New("as many answers as this service reads at once")
+
+// read takes what a browser sent. The files it says are kept, whatever err is.
+func (s *service) read(w http.ResponseWriter, r *http.Request, o opened, asks []ask) (t sent, err error) {
+	parts, err := r.MultipartReader()
+	if errors.Is(err, http.ErrNotMultipart) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxSent)
+		err = r.ParseForm()
+		return sent{typed: r.PostForm}, err
+	}
+	if err != nil {
+		return t, err
+	}
+	select {
+	case s.sending <- struct{}{}:
+		defer func() { <-s.sending }()
+	default:
+		return t, errBusy
+	}
+	t = sent{typed: url.Values{}, files: map[string][]sentFile{}}
+	left := maxSent
+	for {
+		p, err := parts.NextPart()
+		if errors.Is(err, io.EOF) {
+			return t, nil
+		}
+		if err != nil {
+			return t, err
+		}
+		name := p.FormName()
+		if i := slices.IndexFunc(asks, func(q ask) bool { return q.as == askFile && q.input == name }); i >= 0 {
+			if p.FileName() == "" {
+				continue
+			}
+			f := sentFile{Name: nameOf(p.FileName(), fileType{})}
+			if len(t.files[name]) < asks[i].most && !t.noRoom {
+				f, err = s.keepFile(r.Context(), o.form, asks[i], p.FileName(), p, o.w)
+				if t.noRoom = errors.Is(err, errNoRoom); err != nil && !t.noRoom {
+					return t, err
+				}
+			}
+			t.files[name] = append(t.files[name], f)
+			left -= partCost
+		} else {
+			value, err := io.ReadAll(io.LimitReader(p, int64(max(left, 0))+1))
+			if err != nil {
+				return t, err
+			}
+			left -= len(name) + len(value) + partCost
+			t.typed.Add(name, string(value))
+		}
+		if left < 0 {
+			return t, &http.MaxBytesError{Limit: maxSent}
+		}
+	}
+}
+
 func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxSent)
-	err := r.ParseForm()
+	r.Body = http.MaxBytesReader(w, slowBody{r.Body, http.NewResponseController(w), time.Now().Add(sendLimit)}, maxBody)
 	o, ok := s.find(w, r, l)
 	if !ok {
 		return
 	}
+	d := o.drawing()
+	t, err := s.read(w, r, o, d.asks)
+	// joined are those of the questions that were asked.
+	var joined []string
+	defer func() {
+		s.forgetFiles(r.Context(), slices.DeleteFunc(t.ids(), func(id string) bool { return slices.Contains(joined, id) })...)
+	}()
+	later := func() {
+		w.Header().Set("Retry-After", "60")
+		s.answer(w, r, http.StatusServiceUnavailable, messageView(o.w.LaterTitle, o.w.Later, o.brand.Name, o.logo, o.w))
+	}
 	if err != nil {
-		status, p := http.StatusBadRequest, messageView(o.w.LaterTitle, o.w.Later, o.brand.Name, o.logo, o.w)
-		if tooLarge := (*http.MaxBytesError)(nil); errors.As(err, &tooLarge) {
-			status, p = http.StatusRequestEntityTooLarge, messageView(o.w.TooLargeTitle, fmt.Sprintf(o.w.TooLarge, maxSent>>10), o.brand.Name, o.logo, o.w)
+		var tooLarge *http.MaxBytesError
+		switch {
+		case errors.As(err, &tooLarge):
+			says := fmt.Sprintf(o.w.TooLarge, maxSent>>10)
+			if tooLarge.Limit == maxBody {
+				says = fmt.Sprintf(o.w.FilesLarge, maxFiles, o.w.size(maxFile))
+			}
+			s.answer(w, r, http.StatusRequestEntityTooLarge, messageView(o.w.TooLargeTitle, says, o.brand.Name, o.logo, o.w))
+		case errors.Is(err, errBusy):
+			later()
+		default:
+			s.log.Warn("an answer did not arrive whole", "error", err)
+			s.answer(w, r, http.StatusBadRequest, messageView(o.w.LaterTitle, o.w.Later, o.brand.Name, o.logo, o.w))
 		}
-		s.answer(w, r, status, p)
 		return
 	}
-	d := o.drawing()
-	d.typed, d.token = r.PostForm, r.PostForm.Get(inputToken)
+	t.give(d.asks)
+	d.typed, d.token = t.typed, t.typed.Get(inputToken)
 	status, count := http.StatusUnprocessableEntity, ""
-	if d.token, d.problem = s.robot(o.form.ID, d.typed, o.w); d.problem != "" {
+	if t.noRoom {
+		status, count, d.problem = http.StatusServiceUnavailable, refusedRoom, o.w.NoRoom
+	} else if d.token, d.problem = s.robot(o.form.ID, d.typed, o.w); d.problem != "" {
 		count = refusedRobot
 	} else {
 		var a answer
 		if a, d.wrong, d.problem = readAnswer(d.typed, d.asks, o.w); len(d.wrong) == 0 && d.problem == "" {
-			err := s.db.take(r.Context(), o.form, visit{
-				key: s.sign("answer", d.typed.Encode()), sender: s.sign("sender", strings.ToLower(a.Email)), network: s.sign("network", network(r)), answer: a,
+			kept, err := s.db.take(r.Context(), o.form, visit{
+				key: s.sign("answer", t.says()), sender: s.sign("sender", strings.ToLower(a.Email)), network: s.sign("network", network(r)), answer: a,
 			})
 			var over overError
 			switch {
 			case err == nil:
+				if kept {
+					joined = a.files
+				}
 				s.work()
 				http.Redirect(w, r, l.path()+"/sent", http.StatusSeeOther)
 				return
 			case !errors.As(err, &over):
 				s.log.Error("an answer was not kept", "error", err)
-				w.Header().Set("Retry-After", "60")
-				s.answer(w, r, http.StatusServiceUnavailable, messageView(o.w.LaterTitle, o.w.Later, o.brand.Name, o.logo, o.w))
+				later()
 				return
 			}
 			status, count = http.StatusTooManyRequests, over.reason

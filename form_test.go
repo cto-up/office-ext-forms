@@ -142,7 +142,7 @@ func TestTheBoundsOfAQuestion(t *testing.T) {
 func TestOnlyWhatThePageSendsIsTaken(t *testing.T) {
 	for name, qs := range map[string][]question{
 		"no id": {{Kind: askShort}}, "an id in capitals": {{ID: "A", Kind: askShort}}, "a long id": {{ID: strings.Repeat("a", maxQuestionID+1), Kind: askShort}},
-		"the id of our own question": {{ID: inputEmail, Kind: askShort}}, "a kind nobody knows": {{ID: "a", Kind: "file"}},
+		"the id of our own question": {{ID: inputEmail, Kind: askShort}}, "a kind nobody knows": {{ID: "a", Kind: "video"}},
 		"an id twice": {{ID: "a", Kind: askShort}, {ID: "a", Kind: askShort}}, "a choice twice": {{ID: "a", Kind: askChoice, Choices: []choice{{"a", "A"}, {"a", "B"}}}},
 		"a field twice": {of("need", false), {ID: "b", Kind: askField, Field: "need"}}, "a field that is not on the board": {of("gone", false)},
 	} {

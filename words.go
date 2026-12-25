@@ -25,6 +25,13 @@ type words struct {
 	Untitled, RankingHint, GridHint, MostHint, Between, AtLeast, AtMost string
 	Place, PhoneWrong, LinkWrong, TimeWrong, RankingWrong, MissingLine  string
 	AnswerTooLong                                                       string
+
+	// FileKinds are the kinds an author picks from.
+	FileKinds                                               map[string]string
+	MB, OneFile, ManyFiles, FileLarge, FileKind, FileEmpty  string
+	FileName, FilesMany, FilesLarge, MissingFile, PickAgain string
+	RemoveFile, NoRoom, Sending, NotSent                    string
+	Kept, Back, StartAgain, Emptied, BringBack              string
 }
 
 func (w words) missing(q ask) string {
@@ -37,6 +44,8 @@ func (w words) missing(q ask) string {
 		return w.RankingWrong
 	case askGrid:
 		return w.MissingLine
+	case askFile:
+		return w.MissingFile
 	case askEmail:
 		if q.Reply {
 			return w.EmailMissing
@@ -104,6 +113,16 @@ var english = words{
 	PhoneWrong: "Type a phone number with digits, such as +44 20 7946 0958.", LinkWrong: "Type a full web address, such as https://example.com.",
 	TimeWrong: "Give a time, such as 14:30.", RankingWrong: "Give each one a place, and each place once.", MissingLine: "Pick an answer on each line.",
 	AnswerTooLong: "Your answers are %d characters in all; the limit is %d. Take %d off the longest one.",
+	FileKinds:     map[string]string{fileImage: "images", filePDF: "PDF", fileDocument: "documents (Word, text)", fileSheet: "spreadsheets (Excel, CSV)", fileZip: "ZIP archives"},
+	MB:            "MB", OneFile: "1 file of %s MB at most: %s.", ManyFiles: "%d files at most, of %s MB each: %s.",
+	FileLarge: "“%s” is %s MB; the limit is %s MB. Give a smaller one.", FileKind: "“%s” is not of a kind this form takes. It takes %s.",
+	FileEmpty: "“%s” is empty. Pick it again, or another one.", FileName: "The name of this file is %d characters; the limit is %d. Take off %d.",
+	FilesMany: "You gave %d files; the limit is %d. Remove %d.", FilesLarge: "Your files are too large. Go back: your answers are still there. A form takes %d files at most, of %s MB each.",
+	MissingFile: "Add a file.", PickAgain: "Pick your files again: this browser does not keep them.", RemoveFile: "Remove %s",
+	NoRoom:  "Not sent yet: too many files wait for this team at the moment. Your answers are still here: send them in an hour, or without a file.",
+	Sending: "Sending… Leave this page open.", NotSent: "Not sent: this page did not reach the form. Your answers are still here. Check your connection, then select Send again.",
+	Kept: "Until you send them, your answers stay in this browser only, for 30 days at most. Files do not.",
+	Back: "Your answers from last time are here.", StartAgain: "Start again", Emptied: "The form is empty again.", BringBack: "Bring my answers back",
 }
 
 var french = words{
@@ -137,6 +156,16 @@ var french = words{
 	PhoneWrong: "Tapez un numéro de téléphone en chiffres, comme +33 1 23 45 67 89.", LinkWrong: "Tapez une adresse web complète, comme https://exemple.fr.",
 	TimeWrong: "Donnez une heure, comme 14:30.", RankingWrong: "Donnez une place à chacun, et chaque place une seule fois.", MissingLine: "Choisissez une réponse à chaque ligne.",
 	AnswerTooLong: "Vos réponses font %d caractères en tout ; la limite est %d. Retirez-en %d à la plus longue.",
+	FileKinds:     map[string]string{fileImage: "images", filePDF: "PDF", fileDocument: "documents (Word, texte)", fileSheet: "feuilles de calcul (Excel, CSV)", fileZip: "archives ZIP"},
+	MB:            "Mo", OneFile: "1 fichier de %s Mo au plus : %s.", ManyFiles: "%d fichiers au plus, de %s Mo chacun : %s.",
+	FileLarge: "« %s » fait %s Mo ; la limite est %s Mo. Donnez-en un plus petit.", FileKind: "« %s » n'est pas d'un type que ce formulaire prend. Il prend : %s.",
+	FileEmpty: "« %s » est vide. Choisissez-le à nouveau, ou un autre.", FileName: "Le nom de ce fichier fait %d caractères ; la limite est %d. Retirez-en %d.",
+	FilesMany: "Vous avez donné %d fichiers ; la limite est %d. Retirez-en %d.", FilesLarge: "Vos fichiers sont trop lourds. Revenez en arrière : vos réponses y sont toujours. Un formulaire prend %d fichiers au plus, de %s Mo chacun.",
+	MissingFile: "Ajoutez un fichier.", PickAgain: "Choisissez à nouveau vos fichiers : ce navigateur ne les garde pas.", RemoveFile: "Retirer %s",
+	NoRoom:  "Pas encore envoyé : trop de fichiers attendent pour cette équipe en ce moment. Vos réponses sont toujours là : envoyez-les dans une heure, ou sans fichier.",
+	Sending: "Envoi… Laissez cette page ouverte.", NotSent: "Pas envoyé : cette page n'a pas pu joindre le formulaire. Vos réponses sont toujours là. Vérifiez votre connexion, puis sélectionnez Envoyer à nouveau.",
+	Kept: "Jusqu'à l'envoi, vos réponses restent dans ce navigateur seulement, 30 jours au plus. Pas les fichiers.",
+	Back: "Vos réponses de la dernière fois sont là.", StartAgain: "Recommencer", Emptied: "Le formulaire est vide à nouveau.", BringBack: "Remettre mes réponses",
 }
 
 func wordsIn(lang string) words {

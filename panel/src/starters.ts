@@ -90,7 +90,7 @@ export const STARTERS: Starter[] = [
     questions: [
       NAME,
       { kind: "phone", label: ["Your phone number", "Votre numéro de téléphone"] },
-      { kind: "link", label: ["A link to your résumé or profile", "Un lien vers votre CV ou votre profil"], required: true },
+      { kind: "file", label: ["Your résumé", "Votre CV"], required: true, accept: ["pdf", "document"] },
       { kind: "long", label: ["Why do you want to join us?", "Pourquoi voulez-vous nous rejoindre ?"], required: true },
       { kind: "date", label: ["When could you start?", "Quand pourriez-vous commencer ?"] },
     ],
@@ -112,6 +112,7 @@ export const STARTERS: Starter[] = [
         required: true,
         choices: [["Nobody is stopped", "Personne n'est bloqué"], ["Some people are stopped", "Quelques personnes sont bloquées"], ["Everybody is stopped", "Tout le monde est bloqué"]],
       },
+      { kind: "file", label: ["Photos, if you have some", "Des photos, si vous en avez"], accept: ["image"], max: 3 },
     ],
   },
 ];

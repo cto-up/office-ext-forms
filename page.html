@@ -9,7 +9,7 @@
 </head>
 <body>
 {{template "body" .}}
-{{if .Form}}<script nonce="{{.Nonce}}">{{.JS}}formPage(document);</script>{{end}}
+{{if .Form}}<script nonce="{{.Nonce}}">{{.JS}}formPage(document, { kept: keptHere() });</script>{{end}}
 </body>
 </html>{{end}}
 
@@ -19,16 +19,18 @@
 <h1{{if and .Focus (not .Form)}} tabindex="-1" autofocus{{end}} lang="{{.Lang}}">{{.Heading}}</h1>
 {{if .Form}}{{with .Intro}}<p class="lines" lang="{{$.Lang}}">{{.}}</p>{{end}}
 <div class="problem" role="alert" data-problem{{if .Focus}} tabindex="-1" autofocus{{end}}{{if not .Problem}} hidden{{end}}>{{.Problem}}{{with .WithErrors}}<ul>{{range .}}<li><a href="#{{.First}}">{{.Label}}</a></li>{{end}}</ul>{{end}}</div>
-<form method="post" novalidate data-offline="{{.W.Offline}}" data-over="{{.W.Over}}">
+<form method="post" enctype="multipart/form-data" novalidate data-offline="{{.W.Offline}}" data-over="{{.W.Over}}" data-sending="{{.W.Sending}}" data-not-sent="{{.W.NotSent}}" data-size="{{.Size}}" data-large="{{.W.FileLarge}}" data-megabytes="{{.Megabytes}}" data-unit="{{.W.MB}}" data-many="{{.W.FilesMany}}" data-kind="{{.W.FileKind}}" data-empty="{{.W.FileEmpty}}" data-lang="{{.W.Lang}}" data-remove="{{.W.RemoveFile}}">
+<div class="back" data-back hidden><p role="status" data-said data-back-text="{{.W.Back}}" data-empty-text="{{.W.Emptied}}"></p><button type="button" class="second" data-again data-again-text="{{.W.StartAgain}}" data-undo-text="{{.W.BringBack}}">{{.W.StartAgain}}</button></div>
 {{range .Questions}}{{template "question" .}}{{end}}
 <div class="trap" aria-hidden="true"><label for="website">{{.W.Trap}}</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
 <input type="hidden" name="token" value="{{.Token}}">
 <button type="submit" data-send>{{.W.Send}}</button>
+<p class="hint" role="status" data-sent></p>
 </form>
 {{else}}<p class="lines" lang="{{.Lang}}">{{.Text}}</p>
 {{with .Again}}<p><a href="{{.}}">{{$.W.Again}}</a></p>{{end}}{{end}}
 </main>
-{{if .Form}}<footer>{{.Privacy}}</footer>{{end}}
+{{if .Form}}<footer>{{.Privacy}} <span data-kept hidden>{{.W.Kept}}</span></footer>{{end}}
 </div>{{end}}
 
 {{define "optional"}}{{if not .Required}} <span class="optional"{{template "own" .}}>({{.W.Optional}})</span>{{end}}{{end}}
@@ -41,8 +43,10 @@
 
 {{define "must"}}{{if .Required}} required{{end}}{{if .Focus}} autofocus{{end}}{{end}}
 
-{{define "question"}}{{$q := .}}{{if eq .As "title"}}<div class="part"{{with .Lang}} lang="{{.}}"{{end}}><h2>{{.Label}}</h2>{{with .Help}}<p class="lines">{{.}}</p>{{end}}</div>
-{{else if .Group}}<fieldset class="question{{if .Error}} wrong{{end}}"{{with .Lang}} lang="{{.}}"{{end}}{{template "says" .}}{{if or (eq .As "choice") (eq .As "scale")}} role="radiogroup"{{end}}>
+{{define "show"}}{{with .Show}} data-show="{{.}}"{{end}}{{end}}
+
+{{define "question"}}{{$q := .}}{{if eq .As "title"}}<div class="part"{{template "show" .}}{{with .Lang}} lang="{{.}}"{{end}}><h2>{{.Label}}</h2>{{with .Help}}<p class="lines">{{.}}</p>{{end}}</div>
+{{else if .Group}}<fieldset class="question{{if .Error}} wrong{{end}}" data-question="{{.ID}}"{{template "show" .}}{{with .Lang}} lang="{{.}}"{{end}}{{template "says" .}}{{if or (eq .As "choice") (eq .As "scale")}} role="radiogroup"{{end}}>
 <legend>{{.Label}}{{template "optional" .}}</legend>
 {{template "about" .}}
 {{if eq .As "scale"}}<div class="scale">{{range $i, $o := .Options}}<label><input type="radio" id="{{.ID}}" name="{{$q.ID}}" value="{{.Value}}"{{if .On}} checked{{end}}{{if $q.Required}} required{{end}}{{if and $q.Focus (eq $i 0)}} autofocus{{end}}><span>{{.Label}}</span></label>{{end}}</div>
@@ -51,12 +55,14 @@
 {{end}}{{else if eq .As "grid"}}{{range $i, $r := .Rows}}<div class="line" role="radiogroup" aria-labelledby="{{.ID}}"><p id="{{.ID}}">{{.Label}}</p><div>{{range $j, $o := .Options}}<label><input type="radio" id="{{.ID}}" name="{{$r.ID}}" value="{{.Value}}"{{if .On}} checked{{end}}{{if and $q.Focus (eq $i 0) (eq $j 0)}} autofocus{{end}}><span>{{.Label}}</span></label>{{end}}</div></div>
 {{end}}{{else}}{{range $i, $o := .Options}}<label class="pick"><input type="{{if eq $q.As "choice"}}radio{{else}}checkbox{{end}}" id="{{.ID}}" name="{{$q.ID}}" value="{{.Value}}"{{if .On}} checked{{end}}{{if and $q.Required (eq $q.As "choice")}} required{{end}}{{if and $q.Focus (eq $i 0)}} autofocus{{end}}><span>{{.Label}}</span></label>
 {{end}}{{end}}</fieldset>
-{{else}}<div class="question{{if .Error}} wrong{{end}}"{{with .Lang}} lang="{{.}}"{{end}}>
+{{else}}<div class="question{{if .Error}} wrong{{end}}" data-question="{{.ID}}"{{template "show" .}}{{with .Lang}} lang="{{.}}"{{end}}>
 {{if eq .As "tick"}}<label class="pick"><input type="checkbox" id="{{.ID}}" name="{{.ID}}" value="yes"{{if .Value}} checked{{end}}{{template "must" .}}{{template "says" .}}><span>{{.Label}}{{template "optional" .}}</span></label>
 {{template "about" .}}{{else}}<label for="{{.ID}}">{{.Label}}{{template "optional" .}}</label>
 {{template "about" .}}
 {{if eq .As "long"}}<textarea id="{{.ID}}" name="{{.ID}}" rows="3" data-max="{{.Max}}"{{template "must" .}}{{template "says" .}}>
 {{.Value}}</textarea>{{else if eq .As "list"}}<select id="{{.ID}}" name="{{.ID}}"{{template "must" .}}{{template "says" .}}><option value="">{{.W.Choose}}</option>{{range .Options}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+{{else if eq .As "file"}}<input type="file" id="{{.ID}}" name="{{.ID}}" accept="{{.Accept}}" data-files="{{.Max}}" data-kinds="{{.Kinds}}"{{if gt .Max 1}} multiple{{end}}{{template "must" .}}{{template "says" .}}>
+<ul class="files" data-list></ul>{{if .Files}}<p class="error" data-pick-again>{{.W.PickAgain}}</p>{{end}}
 {{else}}<input type="{{.Type}}" id="{{.ID}}" name="{{.ID}}" value="{{.Value}}"{{with .Max}} data-max="{{.}}"{{end}}{{with .Mode}} inputmode="{{.}}"{{end}}{{with .Autocomplete}} autocomplete="{{.}}"{{end}}{{template "must" .}}{{template "says" .}}>
-{{end}}{{if .Max}}<p class="error" data-over role="status"{{template "own" .}}></p>{{end}}{{end}}</div>
+{{end}}{{if .Max}}<p class="error" data-over id="{{.ID}}-over" role="status"{{template "own" .}}></p>{{end}}{{end}}</div>
 {{end}}{{end}}

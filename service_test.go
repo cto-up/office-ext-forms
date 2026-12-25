@@ -154,7 +154,7 @@ func TestWhatIsWrongIsSaidAndWhatWasTypedIsKept(t *testing.T) {
 	}
 	has(t, "the page", got.body, long, `value="many"`, `value="new" checked`, `value="tue" checked`, `value="yes" checked`, `value="lea@"`,
 		"501 characters; the limit is 500. Take off 1.", "3 answers need a correction", `aria-invalid="true"`, `href="#q-need"`, "<title>To correct")
-	if n := strings.Count(got.body, "autofocus"); n != 1 {
+	if n := strings.Count(got.body, " autofocus"); n != 1 {
 		t.Errorf("%d inputs take the focus", n)
 	}
 	if n := r.count(`SELECT count(*) FROM {prefix}_answers`); n != 0 {

@@ -42,7 +42,7 @@ On a server: `docker network create extensions`, `docker build -t forms .`, then
 
 > Note: a form is given out at `/go/forms/<form>` on the address of the organization, and Office sends the visitor here.
 
-> Note: the web server before it must set `X-Real-IP` itself: the ceiling of a network counts on it.
+> Note: the web server before it must set `X-Real-IP` itself: the ceiling of a network counts on it. For files, it must take 151 MB under `/public/` (`client_max_body_size 151m` in nginx); under that, the page says that the answer was not sent, and keeps it.
 
 ## Test
 
@@ -68,9 +68,15 @@ OFFICE_EXT_TEST_DSN='postgres://role:…@127.0.0.1/db' go test -count=1 ./...
 | Forms of a team | 100 (`maxForms`) | Refused |
 | A short text, a long text, a text field of the board | 200, 4,000 and 500 characters (`maxShort`, `maxLong`, `maxText`) | Refused beside the question, kept |
 | An email address, a phone number, a link, a number as typed | 254, 30, 1,000 and 30 characters (`maxAddress`, `maxPhone`, `maxLink`, `maxTypedNumber`) | Refused beside the question, kept |
+| Conditions of a question; the text of one | 10; 200 characters (`maxRules`, `maxRuleValue`) | Refused, kept on the page |
+| A condition on a question that is not above | None: so no two questions wait for each other | Refused |
+| Files of an answer; one file; its name | 5; 25 MB; 180 characters (`maxFiles`, `maxFile`, `maxFileName`) | Refused beside the question, when it is picked for the size; the answers and the other files stay |
+| The kinds of files | PNG, JPEG, WebP, GIF, PDF, Word, Excel, text, CSV and ZIP, told by their bytes (`fileTypes`): no program, macro or web page | Refused beside the question |
+| The files of an organization that wait for their card | 500 MB (`maxFilesWaiting`) | Refused with when to try again, kept, counted for the author |
 | Choices picked in one question of the board | 20 (`maxPicked`) | Refused, kept |
 | An answer, all its values | 15 KB, and 12,000 characters in the description of the card (`maxAnswer`, `maxQuoted`) | Refused, kept |
-| An answer as a browser sends it | 1 MB (`maxSent`) | Refused; Back shows what was typed |
+| An answer as a browser sends it | 1 MB without its files, 151 MB with them (`maxSent`, `maxBody`) | Refused; Back shows what was typed |
+| The time to send one; answers with files read at once | 15 minutes, never 30 seconds of silence; 30 (`sendLimit`, `silence`, `atOnceSent`) | Refused; what was typed stays |
 | Answers | 5 an hour from one email address, 60 an hour from one network, 200 a day for an organization (`ceilings`) | Refused with when to try again, kept, counted for the author |
 
 > Note: the page Forms saves what is typed by itself, in few changes: Office takes 300 an hour from one person. The first 200 of an hour go at most every 5 seconds, the next ones every 40 seconds, or with **Save now** (`panel/src/draft.ts`).
@@ -83,6 +89,8 @@ OFFICE_EXT_TEST_DSN='postgres://role:…@127.0.0.1/db' go test -count=1 ./...
 | --- | --- |
 | A form | Somebody deletes it, or the extension's data is erased |
 | What a visitor wrote | Its card is made, in seconds; when Office is away, until it is back |
+| A file | Its card has it, in seconds; 30 days at most (`fileLast`). No address of the service gives it back |
+| An answer that is not sent | In the visitor's browser only, for 30 days, where the page may use its storage. Without `allow-same-origin` in the policy of its address, it may not: Safari then keeps it through a reload, and other browsers do not |
 | A hash of the email address and of the network, made with `ENCRYPTION_KEY` | A day |
 | That an answer came, when, and its card | The form is deleted |
 | How many were refused, by day and reason | The form is deleted |

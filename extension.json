@@ -86,7 +86,8 @@
           "additionalProperties": false,
           "properties": {
             "id": { "type": "string", "maxLength": 40, "title": { "en": "Form", "fr": "Formulaire" } },
-            "answers": { "type": "string", "format": "multiline", "maxLength": 60000, "title": { "en": "Answers", "fr": "Réponses" } }
+            "answers": { "type": "string", "format": "multiline", "maxLength": 60000, "title": { "en": "Answers", "fr": "Réponses" } },
+            "files": { "type": "array", "format": "file", "title": { "en": "Files", "fr": "Fichiers" } }
           }
         }
       },

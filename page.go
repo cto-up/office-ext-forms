@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"net/url"
@@ -47,9 +48,14 @@ type questionView struct {
 	Type, Mode, Autocomplete     string
 	Low, High                    string
 	Max                          int
-	Required, Focus              bool
-	Options                      []optionView
-	Rows                         []rowView
+	// Files are those that were sent, and are to pick again where no script runs.
+	Files         bool
+	Accept, Kinds string
+	// Show is when it is asked, for the page's script.
+	Show            string
+	Required, Focus bool
+	Options         []optionView
+	Rows            []rowView
 }
 
 // Group says that several inputs answer the question.
@@ -78,6 +84,9 @@ func (q questionView) Says() string {
 			ids = append(ids, q.ID+about[1])
 		}
 	}
+	if q.Max > 0 {
+		ids = append(ids, q.ID+"-over")
+	}
 	return strings.Join(ids, " ")
 }
 
@@ -85,6 +94,10 @@ func viewOf(a ask, typed url.Values, lang string, w words) questionView {
 	q := questionView{W: w, ID: a.input, Label: a.Label, Help: a.Help, As: a.as, Value: typed.Get(a.input), Low: a.Low, High: a.High, Required: a.Required, Type: "text"}
 	if !a.ours && lang != w.Lang {
 		q.Lang = lang
+	}
+	if a.Show != nil {
+		show, _ := json.Marshal(a.Show) // texts
+		q.Show = string(show)
 	}
 	switch a.as {
 	case askShort:
@@ -108,6 +121,8 @@ func viewOf(a ask, typed url.Values, lang string, w words) questionView {
 		if q.Hint = w.between(a.Min, a.Max); q.Hint == "" {
 			q.Hint = w.NumberHint
 		}
+	case askFile:
+		q.Max, q.Hint, q.Accept, q.Kinds, q.Files = a.most, w.fileHint(a), endsOf(a.Accept), w.kindsOf(a.Accept), len(a.sent) > 0
 	case askDate, askTime:
 		q.Type = a.as
 	case askChoice:
@@ -182,6 +197,11 @@ func (p pageView) Privacy() string {
 	}
 	return fmt.Sprintf(p.W.Privacy, p.Org)
 }
+
+// Size is what one file may weigh, and Megabytes the same to read.
+func (pageView) Size() int { return maxFile }
+
+func (p pageView) Megabytes() string { return p.W.size(maxFile) }
 
 // WithErrors are the questions to correct.
 func (p pageView) WithErrors() []questionView {

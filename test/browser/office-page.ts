@@ -53,6 +53,9 @@ export async function openForms(page: Page, { person = "ana", locale = "en", pat
     });
     return res.json();
   });
+  await page.exposeFunction("pick", async (file: { name: string; data: string }) =>
+    (await page.request.post("/pick", { data: { person, ...file } })).json()
+  );
   const js = await build({
     entryPoints: [at("office.ts")],
     bundle: true,

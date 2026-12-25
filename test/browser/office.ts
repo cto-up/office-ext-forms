@@ -14,6 +14,9 @@ declare global {
     refusal: { code: string; message: string } | undefined;
     runs: string[];
     refresh(): void;
+    /** What the person picks next, as Office gives it. */
+    picks: { name: string; data: string }[];
+    pick(file: { name: string; data: string }): Promise<unknown>;
     paths: string[];
     links: string[];
     unsaved: boolean;
@@ -25,6 +28,7 @@ declare global {
 }
 
 window.paths = [];
+window.picks = [];
 window.links = [];
 window.runs = [];
 window.refusal = undefined;
@@ -62,6 +66,8 @@ async function answer({ method, params }: Request): Promise<unknown> {
     case "navigate":
       window.paths.push(params.path);
       return true;
+    case "pickFiles":
+      return Promise.all(window.picks.map((f) => window.pick(f)));
     case "openLink":
       window.links.push(params.url);
       return true;

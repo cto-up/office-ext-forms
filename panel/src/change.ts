@@ -1,3 +1,4 @@
+import { withoutLost } from "./conditions";
 import { question, type Form, type Question } from "./service";
 
 /** What somebody did to a form since they last had it, as the service takes it. */
@@ -49,7 +50,9 @@ export function apply(form: Form, c: Change = {}): Form {
     else if (part.kind) questions.push(question(copy(part)));
   }
   const out = { ...form, questions: arrange(questions, c.order ?? []) };
-  out.questions = out.questions.filter((q) => !c.removed?.includes(q.id));
+  out.questions = withoutLost(
+    out.questions.filter((q) => !c.removed?.includes(q.id))
+  );
   for (const t of TEXTS) out[t] = c[t] ?? form[t];
   return out;
 }

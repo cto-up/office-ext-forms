@@ -33,7 +33,9 @@ type service struct {
 	places *cache[place]
 	brands *cache[brand]
 
-	wake    chan struct{}
+	wake chan struct{}
+	// sending holds a place for each answer with files that arrives.
+	sending chan struct{}
 	every   time.Duration
 	retry   time.Duration
 	minFill time.Duration
@@ -48,7 +50,7 @@ func newService(db *store, log *slog.Logger, key []byte) *service {
 		db: db, log: log, key: key,
 		client: &http.Client{Timeout: brandLimit, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		places: newCache[place](30 * time.Second), brands: newCache[brand](10 * time.Minute),
-		wake: make(chan struct{}, 1), every: 5 * time.Second, retry: 5 * time.Second, minFill: 2 * time.Second,
+		wake: make(chan struct{}, 1), sending: make(chan struct{}, atOnceSent), every: 5 * time.Second, retry: 5 * time.Second, minFill: 2 * time.Second,
 	}
 }
 

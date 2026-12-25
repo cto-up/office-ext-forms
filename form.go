@@ -83,7 +83,10 @@ func (c change) apply(f form) (form, error) {
 		i := slices.IndexFunc(f.Questions, func(o question) bool { return o.ID == q.ID })
 		if i >= 0 {
 			old := f.Questions[i]
-			old.Choices, old.Rows = slices.Clone(old.Choices), slices.Clone(old.Rows)
+			old.Choices, old.Rows, old.Accept = slices.Clone(old.Choices), slices.Clone(old.Rows), slices.Clone(old.Accept)
+			if q.Show != nil {
+				old.Show = nil
+			}
 			if json.Unmarshal(raw, &old) != nil {
 				return f, errNotOurs
 			}
@@ -94,6 +97,7 @@ func (c change) apply(f form) (form, error) {
 	}
 	f.Questions = arrange(f.Questions, c.Order)
 	f.Questions = slices.DeleteFunc(f.Questions, func(q question) bool { return slices.Contains(c.Removed, q.ID) })
+	withoutLostRules(f.Questions)
 	return f, nil
 }
 
@@ -146,6 +150,7 @@ func (f *form) check(fields []field, was form) error {
 			fmt.Sprintf("The form has %d questions; the limit is %d. Remove %d.", n, maxQuestions, n-maxQuestions),
 			fmt.Sprintf("Le formulaire a %d questions ; la limite est %d. Retirez-en %d.", n, maxQuestions, n-maxQuestions))
 	}
+	files := 0
 	for i := range f.Questions {
 		q := &f.Questions[i]
 		if slices.ContainsFunc(f.Questions[:i], func(o question) bool { return o.ID == q.ID }) {
@@ -154,11 +159,20 @@ func (f *form) check(fields []field, was form) error {
 		if err := q.check(i); err != nil {
 			return err
 		}
+		if err := q.checkCondition(i, f.Questions[:i]); err != nil {
+			return err
+		}
+		files += q.files()
 		if q.Kind == askField {
 			if err := q.checkField(fields, was, f.Questions[:i]); err != nil {
 				return err
 			}
 		}
+	}
+	if files > maxFiles {
+		return problem("questions",
+			fmt.Sprintf("All the questions together take %d files; the limit for one answer is %d. Take off %d.", files, maxFiles, files-maxFiles),
+			fmt.Sprintf("Les questions prennent ensemble %d fichiers ; la limite pour une réponse est %d. Retirez-en %d.", files, maxFiles, files-maxFiles))
 	}
 	raw, err := json.Marshal(f.Questions)
 	if err != nil {

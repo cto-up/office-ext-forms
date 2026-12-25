@@ -75,6 +75,29 @@ export const en = {
   addLine: "Add a line",
   addColumn: "Add an answer",
   most: "At most",
+  showWhen: "Ask this only when…",
+  shownWhen: "Asked only when",
+  allOrAny: "All of the conditions, or one of them",
+  allOf: "all of these are true",
+  anyOf: "one of these is true",
+  conditionQuestion: (n: number) => `Condition ${n}: question`,
+  conditionOp: (n: number) => `Condition ${n}: comparison`,
+  conditionValue: (n: number) => `Condition ${n}: answer`,
+  removeCondition: (n: number) => `Remove condition ${n}`,
+  addCondition: "Add a condition",
+  conditionsFull: (n: number) => `${n} conditions, the limit.`,
+  notBefore: "A question that is not above this one",
+  choiceGone: "An answer that is no longer there",
+  conditionBroken:
+    "This condition no longer holds: it needs an answer to a question above this one. Correct it, or remove it.",
+  ops: { is: "is", is_not: "is not", contains: "contains", empty: "is empty" },
+  quote: (s: string) => `“${s}”`,
+  and: "and",
+  or: "or",
+  ticked: "ticked",
+  removedRules: (n: number) =>
+    `Question removed. ${n === 1 ? "The question" : `The ${n} questions`} that waited for it ${n === 1 ? "is" : "are"} now always asked.`,
+  takes: "People may give",
   anyNumber: "Any number",
   from: "From",
   to: "To",
@@ -124,6 +147,8 @@ export const en = {
 
   waiting: (n: number) =>
     `${plural(n, "answer waits", "answers wait")} for its card. Forms tries again by itself: nothing is lost.`,
+  filesWaiting: (n: number) =>
+    `${plural(n, "answer has", "answers have")} files on their way to ${n === 1 ? "its card" : "their cards"}. Forms tries again by itself.`,
   refusedTitle: (n: number) =>
     `${plural(n, "answer was", "answers were")} refused in the last 7 days:`,
   reasons: {
@@ -131,6 +156,8 @@ export const en = {
     network: (n: number) => `${n} over 60 an hour from one network`,
     day: (n: number) => `${n} over 200 a day for your organization`,
     robot: (n: number) => `${n} that looked like a robot's`,
+    room: (n: number) => `${n} whose files found no room: 500 MB may wait for their cards`,
+    file: (n: number) => `${n} files that no card took within 30 days, erased: ask for them again`,
   } as Record<Reason, (n: number) => string>,
   kinds: {
     short: "Short text",
@@ -147,6 +174,7 @@ export const en = {
     scale: "Scale",
     ranking: "Ranking",
     grid: "Grid",
+    file: "File",
     title: "Title of a part",
     field: "A field of your board",
   } as Record<Kind, string>,
@@ -225,6 +253,29 @@ export const fr: typeof en = {
   addLine: "Ajouter une ligne",
   addColumn: "Ajouter une réponse",
   most: "Au plus",
+  showWhen: "Ne la poser que si…",
+  shownWhen: "Posée seulement si",
+  allOrAny: "Toutes les conditions, ou une seule",
+  allOf: "tout ceci est vrai",
+  anyOf: "une seule de ces choses est vraie",
+  conditionQuestion: (n) => `Condition ${n} : question`,
+  conditionOp: (n) => `Condition ${n} : comparaison`,
+  conditionValue: (n) => `Condition ${n} : réponse`,
+  removeCondition: (n) => `Retirer la condition ${n}`,
+  addCondition: "Ajouter une condition",
+  conditionsFull: (n) => `${n} conditions, la limite.`,
+  notBefore: "Une question qui n'est pas au-dessus",
+  choiceGone: "Une réponse qui n'existe plus",
+  conditionBroken:
+    "Cette condition ne tient plus : il lui faut une réponse à une question placée au-dessus. Corrigez-la, ou retirez-la.",
+  ops: { is: "est", is_not: "n'est pas", contains: "contient", empty: "est vide" },
+  quote: (s) => `« ${s} »`,
+  and: "et",
+  or: "ou",
+  ticked: "cochée",
+  removedRules: (n) =>
+    `Question retirée. ${n < 2 ? "La question qui en dépendait est" : `Les ${n} questions qui en dépendaient sont`} maintenant toujours ${n < 2 ? "posée" : "posées"}.`,
+  takes: "On peut donner",
   anyNumber: "Autant qu'on veut",
   from: "De",
   to: "À",
@@ -277,6 +328,8 @@ export const fr: typeof en = {
 
   waiting: (n) =>
     `${n < 2 ? `${n} réponse attend sa carte` : `${n} réponses attendent leur carte`}. Formulaires réessaie tout seul : rien n'est perdu.`,
+  filesWaiting: (n) =>
+    `${n < 2 ? `${n} réponse a des fichiers en route vers sa carte` : `${n} réponses ont des fichiers en route vers leurs cartes`}. Formulaires réessaie tout seul.`,
   refusedTitle: (n) =>
     `${n < 2 ? `${n} réponse refusée` : `${n} réponses refusées`} ces 7 derniers jours :`,
   reasons: {
@@ -284,6 +337,8 @@ export const fr: typeof en = {
     network: (n) => `${n} au-delà de 60 par heure pour un réseau`,
     day: (n) => `${n} au-delà de 200 par jour pour votre organisation`,
     robot: (n) => `${n} qui ressemblaient à celles d'un robot`,
+    room: (n) => `${n} dont les fichiers n'avaient plus de place : 500 Mo peuvent attendre leurs cartes`,
+    file: (n) => `${n} fichiers qu'aucune carte n'a pris en 30 jours, effacés : redemandez-les`,
   },
   kinds: {
     short: "Texte court",
@@ -300,6 +355,7 @@ export const fr: typeof en = {
     scale: "Échelle",
     ranking: "Classement",
     grid: "Grille",
+    file: "Fichier",
     title: "Titre d'une partie",
     field: "Un champ de votre tableau",
   },

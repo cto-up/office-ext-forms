@@ -1,19 +1,15 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useEditing } from "./context";
+import { sourceFrom } from "./conditions";
 import type { Choice, Field, Question } from "./service";
 
 /** Where people will answer, as page.html draws it. Nothing in it works here. */
 const { q, field } = defineProps<{ q: Question; field?: Field }>();
 const { page } = useEditing();
 
-const FIELDS: Record<string, string> = {
-  text: "long",
-  multi_choice: "choices",
-  checkbox: "tick",
-};
 const as = computed(() =>
-  field ? (FIELDS[field.kind] ?? field.kind) : q.kind
+  field ? sourceFrom({ ...q, label: "-" }, [field])!.as : q.kind
 );
 const written = (all: Choice[]) => all.filter((c) => c.label.trim());
 const choices = computed(() => written(field?.choices ?? q.choices));
@@ -66,6 +62,10 @@ const steps = computed(() => {
       </div>
     </template>
     <textarea v-else-if="as === 'long'" rows="3"></textarea>
-    <input v-else :type="as === 'date' || as === 'time' ? as : 'text'" />
+    <input
+      v-else
+      :type="['date', 'time', 'file'].includes(as) ? as : 'text'"
+      :data-live="as === 'file' || undefined"
+    />
   </div>
 </template>

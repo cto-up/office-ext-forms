@@ -27,6 +27,7 @@ const (
 	askScale   = "scale"
 	askRanking = "ranking"
 	askGrid    = "grid"
+	askFile    = "file"
 	// askTitle starts a part of the form: nobody answers it.
 	askTitle = "title"
 	// askField is a field of the board, and askTick how a box to tick is answered.
@@ -36,7 +37,7 @@ const (
 
 var kinds = []string{
 	askShort, askLong, askEmail, askPhone, askNumber, askLink, askDate, askTime, askChoice, askChoices, askList,
-	askScale, askRanking, askGrid, askTitle, askField,
+	askScale, askRanking, askGrid, askFile, askTitle, askField,
 }
 
 // What a question holds at most, in characters where it is a text.
@@ -64,11 +65,16 @@ type question struct {
 	Reply   bool     `json:"reply,omitempty"`
 	Choices []choice `json:"choices,omitempty"`
 	Rows    []choice `json:"rows,omitempty"`
-	// Min and Max bound a number and a scale; Max is also how many choices may be picked.
+	// Min and Max bound a number and a scale; Max is also how many choices or
+	// files may be picked.
 	Min  *float64 `json:"min,omitempty"`
 	Max  *float64 `json:"max,omitempty"`
 	Low  string   `json:"low,omitempty"`
 	High string   `json:"high,omitempty"`
+	// Accept are the kinds of files it takes.
+	Accept []string `json:"accept,omitempty"`
+	// Show is empty for a question that is always asked.
+	Show *condition `json:"show,omitempty"`
 	// Field is the key of the board's field. FieldLabel is its name at the last
 	// save, for a field that left the board since.
 	Field      string `json:"field,omitempty"`
@@ -131,6 +137,11 @@ func (q *question) check(i int) error {
 			}
 		}
 	}
+	for j, kind := range q.Accept {
+		if !slices.Contains(fileKinds, kind) || slices.Contains(q.Accept[:j], kind) {
+			return errNotOurs
+		}
+	}
 	return q.checkBounds(en, fr)
 }
 
@@ -153,6 +164,10 @@ func (q *question) checkBounds(en, fr string) error {
 		return problem("questions",
 			fmt.Sprintf("%speople pick from 1 to %d choices. Give another number.", en, maxChoices),
 			fmt.Sprintf("%son choisit de 1 à %d réponses. Donnez un autre nombre.", fr, maxChoices))
+	case q.Kind == askFile && q.Max != nil && *q.Max < 1:
+		return problem("questions",
+			fmt.Sprintf("%speople give from 1 to %d files. Give another number.", en, maxFiles),
+			fmt.Sprintf("%son donne de 1 à %d fichiers. Donnez un autre nombre.", fr, maxFiles))
 	}
 	return nil
 }
@@ -167,6 +182,17 @@ func (q question) scale() (low, high int) {
 		high = int(*q.Max)
 	}
 	return low, high
+}
+
+// files is how many it takes, one until the author says otherwise.
+func (q question) files() int {
+	switch {
+	case q.Kind != askFile:
+		return 0
+	case q.Max == nil:
+		return 1
+	}
+	return int(*q.Max)
 }
 
 // written leaves out the choices that have no words yet.
@@ -188,8 +214,10 @@ type ask struct {
 	on field
 	// input is the name of its input, or the start of theirs.
 	input string
-	// most is a text's length, or how many choices may be picked.
+	// most is a text's length, or how many choices or files may be picked.
 	most int
+	// sent are the files somebody gave.
+	sent []sentFile
 	// ours says that the words are the page's, not the author's.
 	ours bool
 }
@@ -226,6 +254,11 @@ func (f form) asks(fields []field, w words) []ask {
 			a.most = maxAddress
 			a.Reply = q.Reply && !reply
 			a.Required, reply = a.Required || a.Reply, reply || a.Reply
+		case askFile:
+			a.most = q.files()
+			if len(a.Accept) == 0 {
+				a.Accept = usualFiles
+			}
 		case askChoices:
 			a.most = min(len(a.Choices), maxPicked)
 			if a.on.Key == "" {
@@ -238,6 +271,9 @@ func (f form) asks(fields []field, w words) []ask {
 		needs := slices.Contains([]string{askChoice, askChoices, askList, askRanking, askGrid}, a.as)
 		if a.Label == "" || needs && len(a.Choices) == 0 || a.as == askGrid && len(a.Rows) == 0 {
 			continue
+		}
+		if a.Reply {
+			a.Show = nil
 		}
 		out = append(out, a)
 	}

@@ -26,6 +26,15 @@ test("two people who edit one form keep both their questions", () => {
   expect(both.questions[0]).toMatchObject({ label: "Mine", help: "Their help" });
 });
 
+test("a condition goes with the question it reads", () => {
+  const base = form("a", "b", "c");
+  base.questions[2].show = { any: true, rules: [{ question: "a", op: "empty" }, { question: "b", op: "is", value: "x" }] };
+  const without = apply(base, { removed: ["a"] });
+  expect(without.questions[1].show).toEqual({ any: true, rules: [{ question: "b", op: "is", value: "x" }] });
+  expect(apply(without, { questions: [{ id: "b", kind: "title" }] }).questions[1].show).toBeNull();
+  expect(apply(base, { questions: [{ id: "c", show: null }] }).questions[2].show).toBeNull();
+});
+
 test("only what changed is sent", () => {
   const base = form("a", "b");
   expect(diff(base, copy(base))).toBeUndefined();

@@ -125,6 +125,9 @@ onUnmounted(app.onRefresh(() => void draft.refresh()));
         <p v-if="about.counts.waiting" class="note">
           {{ w.waiting(about.counts.waiting) }}
         </p>
+        <p v-if="about.counts.files" class="note">
+          {{ w.filesWaiting(about.counts.files) }}
+        </p>
         <div v-if="refused" class="note">
           <p>{{ w.refusedTitle(refused) }}</p>
           <ul>

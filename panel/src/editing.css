@@ -44,7 +44,7 @@ h3{margin:1rem 0 0;font-size:.9375rem}
 .answer .pick{display:flex}
 .fields{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-top:.75rem}
 .fields>*{font-size:.9375rem;font-weight:400}
-.fields :is(input,select){margin-top:.25rem}
+.fields :is(input,select){margin-top:.25rem;min-height:2.75rem}
 .more>.hint{margin-top:.5rem}
 
 .tools{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;margin-top:.75rem;padding-top:.75rem;border-top:1px solid var(--faint)}
@@ -70,3 +70,13 @@ button.add:disabled{opacity:.5;cursor:default}
 .note{margin-top:.5rem;font-size:.9375rem;color:var(--soft)}
 .end-of-form .hint{margin-top:1rem}
 @media (max-width:640px){.sheet{padding:1.25rem 1.125rem 1.75rem}ol{margin-inline:-.625rem}:is(ol .question,ol .part){padding-inline:.625rem}}
+fieldset{min-width:0;margin:0;padding:0;border:0}
+.fields>fieldset{grid-column:1/-1}
+.condition{margin-top:.25rem;font-size:.9375rem;color:var(--act)}
+.conditions{margin-top:.75rem;padding:.75rem;border:1px solid var(--faint);border-radius:.5rem}
+.conditions legend{padding:0 .25rem;font-size:.9375rem}
+.conditions :is(select,input){margin:0;min-height:2.75rem}
+.rule{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1.5fr) auto;gap:.375rem;margin-top:.5rem}
+.rule>.icon{grid-column:-2}
+.conditions>.tool{margin-top:.5rem}
+@media (max-width:640px){.rule{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;padding-bottom:.5rem;border-bottom:1px solid var(--faint)}.rule>select:first-child{grid-column:1/-1}}

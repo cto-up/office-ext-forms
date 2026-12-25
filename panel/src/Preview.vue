@@ -1,30 +1,24 @@
 <script setup lang="ts">
 import { nextTick, useTemplateRef, watch } from "vue";
 import "../../page.js";
-import type { Answers } from "./service";
+import type { AppFile } from "./service";
 import Sheet from "./Sheet.vue";
 
 /** The public page itself, drawn by the service. */
-const { page } = defineProps<{ page: string }>();
-const emit = defineEmits<{ send: [answers: Answers] }>();
+const { page, send, pick } = defineProps<{
+  page: string;
+  send: (answers: FormData) => Promise<{ html: string; done: boolean }>;
+  pick: (max: number) => Promise<AppFile[]>;
+}>();
 const sheet = useTemplateRef<InstanceType<typeof Sheet>>("sheet");
 const box = useTemplateRef<HTMLElement>("box");
-
-function send() {
-  const answers: Answers = {};
-  for (const el of box.value!.querySelectorAll<HTMLInputElement>(
-    "input[name], textarea, select"
-  ))
-    if (!["checkbox", "radio"].includes(el.type) || el.checked)
-      (answers[el.name] ??= []).push(el.value);
-  emit("send", answers);
-}
+let live: ReturnType<typeof formPage>;
 
 function click(e: Event) {
   const target = e.target as HTMLElement;
   if (target.closest("[data-send]")) {
     e.preventDefault();
-    send();
+    void live.send();
   }
   const to = target.closest("a")?.getAttribute("href");
   if (to?.startsWith("#")) {
@@ -35,9 +29,9 @@ function click(e: Event) {
 
 // The frame may not send a form: Enter says nothing there without this.
 function key(e: KeyboardEvent) {
-  if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
+  if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "file") {
     e.preventDefault();
-    send();
+    void live.send();
   }
 }
 
@@ -46,9 +40,8 @@ watch(
   async () => {
     await nextTick();
     if (!box.value) return;
-    if (box.value.querySelector("form")) globalThis.formPage(box.value);
-    const first = (css: string) => box.value!.querySelector<HTMLElement>(css);
-    (first("[autofocus]") ?? first("form :is(input, textarea, select)"))?.focus();
+    live = globalThis.formPage(box.value, { send, pick });
+    box.value.querySelector<HTMLElement>("form :is(input, textarea, select)")?.focus();
   },
   { flush: "post" }
 );

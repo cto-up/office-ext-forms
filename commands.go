@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -35,8 +36,8 @@ func explained(err error) error {
 			fmt.Sprintf("Votre équipe a %d formulaires, la limite. Supprimez-en un d'abord.", maxForms))
 	case errors.Is(err, errWaiting):
 		return problem("",
-			"Some answers do not have their card yet. Try again in a few minutes, so that none is lost.",
-			"Des réponses n'ont pas encore leur carte. Réessayez dans quelques minutes, pour qu'aucune ne soit perdue.")
+			"Some answers do not have their card, or its files, yet. Try again in a few minutes, so that none is lost.",
+			"Des réponses n'ont pas encore leur carte, ou ses fichiers. Réessayez dans quelques minutes, pour qu'aucune ne soit perdue.")
 	}
 	return err
 }
@@ -71,13 +72,15 @@ type openForm struct {
 	Limits map[string]int `json:"limits"`
 	// Words are those the public page adds to the author's.
 	Words map[string]string `json:"words"`
+	// FileKinds are the kinds of files a question may take, by their key.
+	FileKinds map[string]string `json:"fileKinds"`
 }
 
 func pageWords(w words, org string) map[string]string {
 	return map[string]string{
 		"optional": w.Optional, "send": w.Send, "choose": w.Choose, "untitled": w.Untitled, "email": w.Email, "emailHint": w.EmailHint,
 		"privacy": pageView{W: w, Org: org}.Privacy(), "sent": w.SentTitle, "thanks": w.Thanks,
-		"list": w.ListHint, "number": w.NumberHint, "ranking": w.RankingHint, "grid": w.GridHint,
+		"list": w.ListHint, "number": w.NumberHint, "oneFile": w.OneFile, "manyFiles": w.ManyFiles, "ranking": w.RankingHint, "grid": w.GridHint,
 		"most": w.MostHint, "between": w.Between, "atLeast": w.AtLeast, "atMost": w.AtMost,
 	}
 }
@@ -85,6 +88,7 @@ func pageWords(w words, org string) map[string]string {
 var limits = map[string]int{
 	"title": maxTitle, "intro": maxIntro, "thanks": maxThanks, "questions": maxQuestions, "form": maxForm,
 	"label": maxLabel, "help": maxHelp, "choices": maxChoices, "choice": maxChoice, "rows": maxRows, "columns": maxColumns, "end": maxEnd, "scale": maxScale,
+	"files": maxFiles, "rules": maxRules, "ruleValue": maxRuleValue, "fileMegabytes": maxFile >> 20,
 }
 
 func (s *service) open(ctx context.Context, in officeext.Installation, run officeext.Run) (string, error) {
@@ -98,7 +102,7 @@ func (s *service) open(ctx context.Context, in officeext.Installation, run offic
 	}
 	w := wordsIn(run.Locale)
 	brand := s.brandOf(ctx, in)
-	out := openForm{Form: form{Questions: []question{}}, Fields: fields, Org: brand.Name, Logo: previewLogo(brand), Counts: counts{Refused: map[string]int{}}, Limits: limits, Words: pageWords(w, brand.Name)}
+	out := openForm{Form: form{Questions: []question{}}, Fields: fields, Org: brand.Name, Logo: previewLogo(brand), Counts: counts{Refused: map[string]int{}}, Limits: limits, Words: pageWords(w, brand.Name), FileKinds: w.FileKinds}
 	if input.ID != "" {
 		if out.Form, err = s.db.form(ctx, in.ID, run.TeamID, input.ID); err != nil {
 			return "", explained(err)
@@ -219,7 +223,10 @@ type shown struct {
 // try is a visitor's way, by somebody of the team: the same checks, the same
 // card, made as them.
 func (s *service) try(ctx context.Context, in officeext.Installation, run officeext.Run) (string, error) {
-	var input struct{ ID, Answers string }
+	var input struct {
+		ID, Answers string
+		Files       []string
+	}
 	var typed url.Values
 	if err := json.Unmarshal(run.Input, &input); err != nil {
 		return "", err
@@ -239,6 +246,19 @@ func (s *service) try(ctx context.Context, in officeext.Installation, run office
 	d := s.previewOf(ctx, in, f, fields, w)
 	var a answer
 	d.typed = typed
+	if err := s.pickedFiles(ctx, run, f, d.asks, typed, input.Files, w); err != nil {
+		return "", err
+	}
+	var joined []string
+	defer func() {
+		for _, q := range d.asks {
+			for _, sent := range q.sent {
+				if sent.ID != "" && !slices.Contains(joined, sent.ID) {
+					s.forgetFiles(ctx, sent.ID)
+				}
+			}
+		}
+	}()
 	if a, d.wrong, d.problem = readAnswer(typed, d.asks, w); len(d.wrong) > 0 || d.problem != "" {
 		page, err := draw("body", d.view())
 		if err != nil {
@@ -252,9 +272,10 @@ func (s *service) try(ctx context.Context, in officeext.Installation, run office
 	if err != nil {
 		return "", err
 	}
-	if err := s.db.addTest(ctx, f, ref, id); err != nil {
+	if err := s.db.addTest(ctx, f, ref, id, a.files); err != nil {
 		return "", err
 	}
+	joined = a.files
 	page, err := draw("body", sentView(f, d.org, d.logo, "", w))
 	if err != nil {
 		return "", err
@@ -265,6 +286,39 @@ func (s *service) try(ctx context.Context, in officeext.Installation, run office
 		out.Card.Values = append(out.Card.Values, shown{v.Label, v.Shown})
 	}
 	return saidDone.In(run.Locale), run.SetData(out)
+}
+
+// pickedFiles keeps those somebody picked in the page Forms: typed has their ids,
+// under the name of their question.
+func (s *service) pickedFiles(ctx context.Context, run officeext.Run, f form, asks []ask, typed url.Values, picked []string, w words) error {
+	for i := range asks {
+		q := &asks[i]
+		if q.as != askFile {
+			continue
+		}
+		for _, id := range typed[q.input] {
+			if !slices.Contains(picked, id) {
+				return errNotOurs
+			}
+			if len(q.sent) == q.most {
+				q.sent = append(q.sent, sentFile{})
+				continue
+			}
+			file, err := run.File(ctx, id)
+			if err != nil {
+				return err
+			}
+			kept, err := s.keepFile(ctx, f, *q, file.Name, bytes.NewReader(file.Data), w)
+			if errors.Is(err, errNoRoom) {
+				return problem("", english.NoRoom, french.NoRoom)
+			}
+			if err != nil {
+				return err
+			}
+			q.sent = append(q.sent, kept)
+		}
+	}
+	return nil
 }
 
 func (s *service) deleteTest(ctx context.Context, in officeext.Installation, run officeext.Run) (string, error) {

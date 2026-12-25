@@ -14,6 +14,7 @@ export const KINDS = [
   "scale",
   "ranking",
   "grid",
+  "file",
   "title",
 ] as const;
 export type Kind = (typeof KINDS)[number] | "field";
@@ -21,6 +22,18 @@ export type Kind = (typeof KINDS)[number] | "field";
 export interface Choice {
   key: string;
   label: string;
+}
+
+export interface Rule {
+  question: string;
+  op: "is" | "is_not" | "contains" | "empty";
+  value?: string;
+}
+
+/** When a question is asked: all of the rules hold, or any of them. */
+export interface Condition {
+  any?: boolean;
+  rules: Rule[];
 }
 
 export interface Question {
@@ -38,6 +51,9 @@ export interface Question {
   high: string;
   field: string;
   fieldLabel: string;
+  /** The kinds of files it takes. */
+  accept: string[];
+  show: Condition | null;
 }
 
 export interface Form {
@@ -57,11 +73,13 @@ export interface Field {
   choices: Choice[] | null;
 }
 
-export type Reason = "email" | "network" | "day" | "robot";
+export type Reason = "email" | "network" | "day" | "robot" | "file" | "room";
 
 export interface Counts {
   answers: number;
   waiting: number;
+  /** Answers whose card has not all their files yet. */
+  files: number;
   refused: Partial<Record<Reason, number>>;
 }
 
@@ -77,7 +95,11 @@ export type Limit =
   | "rows"
   | "columns"
   | "end"
-  | "scale";
+  | "scale"
+  | "files"
+  | "fileMegabytes"
+  | "rules"
+  | "ruleValue";
 
 /** What the public page adds to the author's words. */
 export type PageWord =
@@ -94,6 +116,8 @@ export type PageWord =
   | "ranking"
   | "grid"
   | "most"
+  | "oneFile"
+  | "manyFiles"
   | "between"
   | "atLeast"
   | "atMost";
@@ -107,6 +131,7 @@ export interface OpenForm {
   counts: Counts;
   limits: Record<Limit, number>;
   words: Record<PageWord, string>;
+  fileKinds: Record<string, string>;
 }
 
 export type SavedForm = Pick<OpenForm, "form" | "address">;
@@ -126,8 +151,12 @@ export interface Tried {
   card?: TestCard;
 }
 
-/** What the visitor typed, by the name of its input. */
-export type Answers = Record<string, string[]>;
+export interface AppFile {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+}
 
 /** The part of the SDK this page uses. */
 export interface Office {
@@ -142,6 +171,7 @@ export interface Office {
   onRefresh(cb: () => void): () => void;
   onTheme(cb: (theme: { dark: boolean }) => void): () => void;
   openLink(url: string): Promise<void>;
+  pickFiles(o: { max: number }): Promise<AppFile[]>;
   setUnsaved(on: boolean): void;
 }
 
@@ -173,6 +203,8 @@ export const question = (q: Partial<Question>): Question => ({
   high: "",
   field: "",
   fieldLabel: "",
+  accept: [],
+  show: null,
   ...q,
 });
 

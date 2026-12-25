@@ -16,7 +16,7 @@ import (
 )
 
 // migrations make the service's own tables. What a visitor wrote, in told, is
-// kept until its card exists; sender and network are hashes, kept for a day.
+// kept until its card exists and has its files; sender and network are hashes, kept for a day.
 var migrations = []string{
 	`CREATE TABLE {prefix}_forms (
 		id text PRIMARY KEY,
@@ -64,6 +64,27 @@ var migrations = []string{
 	`UPDATE {prefix}_forms SET questions = (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', 'f' || n, 'kind', 'field', 'label', '',
 		'field', q->>'key', 'fieldLabel', q->>'label', 'required', q->'required') ORDER BY n), '[]')
 		FROM jsonb_array_elements(questions) WITH ORDINALITY AS e(q, n))`,
+	// The files somebody sent wait here for their card. Without an answer they
+	// are still arriving.
+	`CREATE TABLE {prefix}_files (
+		id text PRIMARY KEY,
+		n bigint GENERATED ALWAYS AS IDENTITY,
+		installation_id uuid NOT NULL REFERENCES {prefix}_installations (id) ON DELETE CASCADE,
+		form_id text NOT NULL REFERENCES {prefix}_forms (id) ON DELETE CASCADE,
+		answer_id bigint REFERENCES {prefix}_answers (id) ON DELETE CASCADE,
+		name text NOT NULL DEFAULT '',
+		size bigint NOT NULL DEFAULT 0,
+		arrived_at timestamptz NOT NULL DEFAULT now()
+	);
+	CREATE INDEX {prefix}_files_installation ON {prefix}_files (installation_id);
+	CREATE INDEX {prefix}_files_answer ON {prefix}_files (answer_id);
+	CREATE TABLE {prefix}_file_pieces (
+		file_id text NOT NULL REFERENCES {prefix}_files (id) ON DELETE CASCADE,
+		n integer NOT NULL,
+		data bytea NOT NULL,
+		PRIMARY KEY (file_id, n)
+	);
+	ALTER TABLE {prefix}_file_pieces ALTER COLUMN data SET STORAGE EXTERNAL;`,
 }
 
 const (
@@ -74,14 +95,18 @@ const (
 	deliveryLease = 2 * time.Minute
 )
 
-type store struct{ pool *pgxpool.Pool }
+type store struct {
+	pool *pgxpool.Pool
+	// filesWaiting is maxFilesWaiting, less in the tests.
+	filesWaiting int64
+}
 
 func openStore(s officeext.Store) (*store, error) {
 	pg, ok := s.(*officeext.PostgresStore)
 	if !ok {
 		return nil, errors.New("this service needs a database: set DATABASE_URL")
 	}
-	return &store{pg.Pool()}, nil
+	return &store{pg.Pool(), maxFilesWaiting}, nil
 }
 
 func sql(q string) string { return strings.ReplaceAll(q, "{prefix}", "ctoup_forms") }
@@ -177,12 +202,15 @@ func oneAtATime(ctx context.Context, tx pgx.Tx, installation string) error {
 type counts struct {
 	Answers int `json:"answers"`
 	// Waiting are those whose card is not made yet.
-	Waiting int            `json:"waiting"`
+	Waiting int `json:"waiting"`
+	// Files are those whose card is made, and has not all their files.
+	Files   int            `json:"files"`
 	Refused map[string]int `json:"refused"`
 }
 
 const countColumns = `(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND NOT a.test),
-	(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND a.told IS NOT NULL),
+	(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND a.told IS NOT NULL AND a.card_id = ''),
+	(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND a.told IS NOT NULL AND a.card_id <> ''),
 	(SELECT COALESCE(jsonb_object_agg(reason, n), '{}') FROM (SELECT reason, sum(n) AS n FROM {prefix}_refused r
 		WHERE r.form_id = f.id AND day > current_date - $3::int GROUP BY reason) AS r)`
 
@@ -198,14 +226,14 @@ func (s *store) list(ctx context.Context, installation, team string) ([]listed, 
 		return nil, fmt.Errorf("list the forms: %w", err)
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (l listed, err error) {
-		l.form, err = scanForm(row, &l.Answers, &l.Waiting, &l.Refused)
+		l.form, err = scanForm(row, &l.Answers, &l.Waiting, &l.Files, &l.Refused)
 		return l, err
 	})
 }
 
 func (s *store) counts(ctx context.Context, f form) (c counts, err error) {
 	err = s.pool.QueryRow(ctx, sql(`SELECT `+countColumns+` FROM {prefix}_forms f WHERE f.installation_id = $1 AND f.id = $2`), f.installation, f.ID, refusedDays).
-		Scan(&c.Answers, &c.Waiting, &c.Refused)
+		Scan(&c.Answers, &c.Waiting, &c.Files, &c.Refused)
 	return c, err
 }
 
@@ -235,6 +263,10 @@ const (
 	refusedNetwork = "network"
 	refusedDay     = "day"
 	refusedRobot   = "robot"
+	// refusedFile is a file that no card took in time.
+	refusedFile = "file"
+	// refusedRoom is an answer whose files are over maxFilesWaiting.
+	refusedRoom = "room"
 )
 
 // ceiling is how many answers an organization takes within a time.
@@ -271,13 +303,14 @@ type visit struct {
 	answer               answer
 }
 
-// take keeps an answer, or says which ceiling it is over.
-func (s *store) take(ctx context.Context, f form, v visit) error {
+// take keeps an answer, or says which ceiling it is over. kept is false for one
+// that is here already.
+func (s *store) take(ctx context.Context, f form, v visit) (kept bool, err error) {
 	told, err := json.Marshal(v.answer)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := oneAtATime(ctx, tx, f.installation); err != nil {
 			return err
 		}
@@ -298,10 +331,20 @@ func (s *store) take(ctx context.Context, f form, v visit) error {
 				return fmt.Errorf("count the answers: %w", err)
 			}
 		}
-		_, err := tx.Exec(ctx, sql(`INSERT INTO {prefix}_answers (installation_id, form_id, key, ref, sender, network, told) VALUES ($1, $2, $3, $4, $5, $6, $7)`),
-			f.installation, f.ID, v.key, newRef(), v.sender, v.network, told)
-		return err
+		var row int64
+		if err := tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_answers (installation_id, form_id, key, ref, sender, network, told) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`),
+			f.installation, f.ID, v.key, newRef(), v.sender, v.network, told).Scan(&row); err != nil {
+			return fmt.Errorf("keep an answer: %w", err)
+		}
+		kept = true
+		return ownFiles(ctx, tx, row, v.answer.files)
 	})
+	return kept && err == nil, err
+}
+
+func ownFiles(ctx context.Context, tx pgx.Tx, row int64, files []string) error {
+	_, err := tx.Exec(ctx, sql(`UPDATE {prefix}_files SET answer_id = $1 WHERE id = ANY ($2)`), row, files)
+	return err
 }
 
 // newRef finds a card again after an answer of Office was lost.
@@ -328,7 +371,7 @@ type waiting struct {
 func (s *store) due(ctx context.Context, installations []string, most int) ([]waiting, error) {
 	rows, err := s.pool.Query(ctx, sql(`UPDATE {prefix}_answers a SET attempts = attempts + 1, next_at = now() + make_interval(secs => $3)
 		FROM {prefix}_forms f WHERE f.id = a.form_id AND a.id IN (SELECT id FROM {prefix}_answers
-			WHERE told IS NOT NULL AND next_at <= now() AND installation_id = ANY ($1::uuid[]) ORDER BY next_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+			WHERE told IS NOT NULL AND card_id = '' AND next_at <= now() AND installation_id = ANY ($1::uuid[]) ORDER BY next_at LIMIT $2 FOR UPDATE SKIP LOCKED)
 		RETURNING `+formColumns+`, a.id, a.ref, a.attempts, a.creating, a.told`), installations, most, deliveryLease.Seconds())
 	if err != nil {
 		return nil, fmt.Errorf("read the answers that wait: %w", err)
@@ -344,9 +387,11 @@ func (s *store) asking(ctx context.Context, w waiting) error {
 	return err
 }
 
-// made forgets what the visitor wrote: it is on the card.
+// made forgets what the visitor wrote: it is on the card. If it has files, told
+// stays until the card has them.
 func (s *store) made(ctx context.Context, w waiting, card string) error {
-	_, err := s.exec(ctx, "keep the card", `UPDATE {prefix}_answers SET card_id = $2, told = NULL, creating = false WHERE id = $1`, w.row, card)
+	_, err := s.exec(ctx, "keep the card", `UPDATE {prefix}_answers SET card_id = $2, creating = false, attempts = 0, next_at = now(),
+		told = CASE WHEN EXISTS (SELECT 1 FROM {prefix}_files WHERE answer_id = $1) THEN told END WHERE id = $1`, w.row, card)
 	return err
 }
 
@@ -355,9 +400,15 @@ func (s *store) later(ctx context.Context, w waiting, wait time.Duration, asked 
 	return err
 }
 
-func (s *store) addTest(ctx context.Context, f form, ref, card string) error {
-	_, err := s.exec(ctx, "keep a test", `INSERT INTO {prefix}_answers (installation_id, form_id, key, ref, test, card_id) VALUES ($1, $2, $3, $3, true, $4)`, f.installation, f.ID, ref, card)
-	return err
+func (s *store) addTest(ctx context.Context, f form, ref, card string, files []string) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var row int64
+		if err := tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_answers (installation_id, form_id, key, ref, test, card_id, told)
+			VALUES ($1, $2, $3, $3, true, $4, CASE WHEN $5 THEN '{}'::jsonb END) RETURNING id`), f.installation, f.ID, ref, card, len(files) > 0).Scan(&row); err != nil {
+			return fmt.Errorf("keep a test: %w", err)
+		}
+		return ownFiles(ctx, tx, row, files)
+	})
 }
 
 // isTest says whether trying a form of the team made the card.

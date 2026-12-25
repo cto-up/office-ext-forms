@@ -6,6 +6,10 @@ const LIKELY: [RegExp, Kind][] = [
   [/\b(link|url|website|web ?site|site web|site internet|lien|linkedin)\b/, "link"],
   [/\b(what|which) time\b|quelle heure|\bheure\b/, "time"],
   [
+    /\b(upload|attach\w*|resume|cv|photos?|pictures?|screenshots?|files?|joindre|joignez|piece jointe|fichiers?|capture d.ecran)\b/,
+    "file",
+  ],
+  [
     /\b(date|when|deadline|birthday|which day|what day|quand|quel jour|echeance|date limite)\b/,
     "date",
   ],
