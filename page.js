@@ -116,7 +116,7 @@ globalThis.formPage = (root, { send = overTheWeb, pick } = {}) => {
       const next = new DOMParser().parseFromString(html.replace(/<style[^]*?<\/style>/, ""), "text/html");
       const page = one(".sheet", next);
       if (!done && !one("form", next))
-        return say(`${one("h1", page).textContent}. ${one("main p", page).textContent}`);
+        return say([`${one("h1", page).textContent}.`, ...all("main p", page).map((p) => p.textContent)].join(" "));
       one(".sheet").replaceWith(page);
       if (root === document) document.title = next.title;
       if (!done) start();

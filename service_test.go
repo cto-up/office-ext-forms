@@ -62,7 +62,7 @@ func TestAnAnswerBecomesACard(t *testing.T) {
 	if len(r.in.PageChanges()) != 2 { // the save, then the card
 		t.Error("the open page is not told")
 	}
-	list := dataOf[struct{ Forms []summary }](t, r.run("ctoup_forms_list", nil)).Forms
+	list := dataOf[struct{ Forms []listedForm }](t, r.run("ctoup_forms_list", nil)).Forms
 	if len(list) != 1 || list[0].Answers != 1 || list[0].Waiting != 0 {
 		t.Errorf("%+v", list)
 	}
@@ -392,7 +392,7 @@ func TestAFormIsOfOneTeam(t *testing.T) {
 				t.Errorf("%s: %s: %s %s", name, key, got.Status(), got.Sentence())
 			}
 		}
-		if n := len(dataOf[struct{ Forms []summary }](t, run("ctoup_forms_list", nil)).Forms); n != 0 {
+		if n := len(dataOf[struct{ Forms []listedForm }](t, run("ctoup_forms_list", nil)).Forms); n != 0 {
 			t.Errorf("%s sees %d forms", name, n)
 		}
 	}
@@ -492,7 +492,7 @@ func TestAFormComesBackWithTheExtension(t *testing.T) {
 	if status, page := r.in.Visit("GET", id, nil); status != http.StatusOK || !strings.Contains(page, "Ask for a garden") {
 		t.Errorf("installed again: %d %s", status, page)
 	}
-	if list := dataOf[struct{ Forms []summary }](t, r.run("ctoup_forms_list", nil)).Forms; len(list) != 1 || list[0].Answers != 1 {
+	if list := dataOf[struct{ Forms []listedForm }](t, r.run("ctoup_forms_list", nil)).Forms; len(list) != 1 || list[0].Answers != 1 {
 		t.Errorf("%+v", list)
 	}
 }

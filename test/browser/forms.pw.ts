@@ -1,6 +1,6 @@
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 import { en as enWords, fr as frWords } from "../../panel/src/words";
-import { axe, cards, email, here, madeWith, PHONE, violations } from "./help";
+import { cards, email, here, madeWith, PHONE, violations, violationsIn as wrongIn } from "./help";
 import { openForms } from "./office-page";
 
 /** A form that asks fields of the board. */
@@ -36,17 +36,6 @@ async function everyKind(page: Page, fr = false) {
 /** The questions, as they are in the editor. */
 const labels = (app: FrameLocator) =>
   app.getByRole("textbox", { name: "Question", exact: true }).evaluateAll((all) => all.map((e) => (e as HTMLTextAreaElement).value));
-
-/** What is wrong for WCAG in the page Forms. */
-async function wrongIn(page: Page) {
-  const frame = page.frames()[1];
-  await frame.evaluate(axe);
-  return frame.evaluate(async () =>
-    (await (window as any).axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] })).violations.map(
-      (v: any) => `${v.id}: ${v.nodes.map((n: any) => `${n.html} ${n.failureSummary}`).join(" ")}`
-    )
-  );
-}
 
 test("a form made in Office is tried, shared, and answered: a card each time", async ({
   page,

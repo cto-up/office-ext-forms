@@ -31,7 +31,7 @@ const opened = (more: Partial<OpenForm> = {}, form: object = {}) =>
     fields: [{ key: "budget", label: "Budget", kind: "number", choices: null }],
     org: "Acme",
     logo: "",
-    counts: { answers: 0, waiting: 0, files: 0, refused: {} },
+    counts: { answers: 0, kept: 0, waiting: 0, files: 0, refused: {} },
     limits: { title: 100, intro: 1000, thanks: 500, questions: 100, label: 200, help: 500, choices: 50, choice: 200, rows: 20, columns: 10, end: 40, scale: 10, files: 5, fileMegabytes: 25, rules: 10, ruleValue: 200 },
     words: { optional: "optional", send: "Send", email: "Your email address", oneFile: "1 file of %s MB: %s", manyFiles: "%d files of %s MB: %s" },
     fileKinds: { image: "images", pdf: "PDF", document: "documents", sheet: "sheets", zip: "ZIP" },
@@ -181,7 +181,7 @@ test("what somebody else changes comes in, and what is typed here stays", async 
   await show();
   await type(box(en.question), "Mine");
   others({ title: "Theirs", questions: [question({ id: "t", label: "Their question" })], order: ["t", "need"] });
-  theirs.counts = { answers: 3, waiting: 1, files: 0, refused: { email: 2, robot: 1 } };
+  theirs.counts = { answers: 3, kept: 0, waiting: 1, files: 0, refused: { email: 2, robot: 1 } };
   refresh.forEach((cb) => cb());
   await flushPromises();
   expect(box(en.title).value).toBe("Theirs");
@@ -230,7 +230,7 @@ test("several lines pasted are several choices", async () => {
 });
 
 test("once answers came, removing a question or changing its kind says before what it does", async () => {
-  theirs = opened({ counts: { answers: 2, waiting: 0, files: 0, refused: {} } });
+  theirs = opened({ counts: { answers: 2, kept: 0, waiting: 0, files: 0, refused: {} } });
   await show();
   expect(text()).toContain(en.answered(2));
   box(en.question).focus();

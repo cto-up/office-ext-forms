@@ -2,7 +2,7 @@
 
 **When:** people without an account ask your team for something, and you want each request as a card.
 
-**Outcome:** a page at your organization's address, that anyone answers from a phone, made in two minutes. Each answer is a card on the team's board.
+**Outcome:** a page at your organization's address, that anyone answers from a phone, made in two minutes. Each answer is a card on the team's board, or is only kept to be read.
 
 **You need:** **Forms**, installed for the team by an administrator: **Organization › Extensions**.
 
@@ -60,13 +60,14 @@
 1. Open it in **Forms**, and change it.
    Check: the same link shows the change within seconds.
 2. If you remove a question or change its kind, read what it does, then confirm.
-   Check: the cards you have keep every answer.
+   Check: the cards and the answers you have keep what was said.
 
 > Note: two people can edit one form at once. Each keeps the other's questions.
 
-## Close a form
+## Close or delete a form
 
-1. Open it, select the three dots, then **Delete this form**.
+1. To stop taking answers, open its **Settings** and follow [Close a form](read-the-answers-of-a-form.md#close-a-form).
+2. To remove it, select the three dots, then **Delete this form**. Read how many answers go with it, then confirm.
    Check: its link says "This form is closed". The cards stay on your board.
 
 ## When something is not right

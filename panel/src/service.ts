@@ -56,7 +56,20 @@ export interface Question {
   show: Condition | null;
 }
 
-export interface Form {
+/** What an author decides beside the questions. */
+export interface Settings {
+  destination: "cards" | "answers";
+  closesAt: string | null;
+  /** 0 when it does not close by itself. */
+  maxAnswers: number;
+  keepFor: Keep;
+  /** What a closed form says, and whom to ask. */
+  closing: string;
+  contact: string;
+}
+export type Keep = "30_days" | "1_year" | "until_erased";
+
+export interface Form extends Settings {
   id: string;
   version: number;
   title: string;
@@ -73,10 +86,12 @@ export interface Field {
   choices: Choice[] | null;
 }
 
-export type Reason = "email" | "network" | "day" | "robot" | "file" | "room";
+export type Reason = "email" | "network" | "day" | "robot" | "file" | "room" | "closed";
 
 export interface Counts {
   answers: number;
+  /** Those whose words the service still has. */
+  kept: number;
   waiting: number;
   /** Answers whose card has not all their files yet. */
   files: number;
@@ -99,7 +114,11 @@ export type Limit =
   | "files"
   | "fileMegabytes"
   | "rules"
-  | "ruleValue";
+  | "ruleValue"
+  | "closing"
+  | "contact"
+  | "maxAnswers"
+  | "address";
 
 /** What the public page adds to the author's words. */
 export type PageWord =
@@ -136,19 +155,69 @@ export interface OpenForm {
 
 export type SavedForm = Pick<OpenForm, "form" | "address">;
 
-export type Summary = { id: string; title: string } & Counts;
+export type Listed = { id: string; title: string; closed: boolean } & Counts;
+
+export interface Count {
+  label: string;
+  n: number;
+  share: number;
+  /** The average place in a ranking. */
+  place?: number;
+}
+
+/** The answers to one question, added up. */
+export interface Block {
+  id: string;
+  label: string;
+  as: Kind | "tick";
+  gone?: boolean;
+  answered: number;
+  counts?: Count[];
+  lines?: { label: string; answered: number; counts: Count[] }[];
+  average?: number;
+  lowest?: number;
+  highest?: number;
+  quoted?: { texts: string[] };
+}
+
+export interface Summary {
+  counts: Counts;
+  summed: number;
+  questions: Block[];
+}
+
+export interface Shown {
+  label: string;
+  text: string;
+}
+
+export interface Answered {
+  id: string;
+  at: string;
+  form: { id: string; title: string };
+  card?: { url: string; state?: string; done?: boolean; gone?: boolean };
+  quoted: { email: string; values: Shown[] };
+}
+
+export interface SomeAnswers {
+  answers: Answered[];
+  total?: number;
+  next?: string;
+}
 
 export interface TestCard {
   id: string;
   url: string;
   title: string;
   tag: string;
-  values: { label: string; text: string }[];
+  values: Shown[];
 }
 
 export interface Tried {
   page: string;
   card?: TestCard;
+  /** What a form without cards would keep. */
+  answer?: Shown[];
 }
 
 export interface AppFile {
@@ -171,12 +240,18 @@ export interface Office {
   onRefresh(cb: () => void): () => void;
   onTheme(cb: (theme: { dark: boolean }) => void): () => void;
   openLink(url: string): Promise<void>;
+  saveFile(id: string): Promise<void>;
   pickFiles(o: { max: number }): Promise<AppFile[]>;
   setUnsaved(on: boolean): void;
 }
 
 export const refusedIn = ({ refused }: Counts) =>
   Object.values(refused).reduce((sum, n) => sum + n, 0);
+
+/** Whether it takes no more answers, as the service says it. */
+export const isClosed = (f: Form, { answers }: Counts) =>
+  (!!f.closesAt && Date.parse(f.closesAt) <= Date.now()) ||
+  (f.maxAnswers > 0 && answers >= f.maxAnswers);
 
 /** In characters, as the service counts. */
 export const lengthOf = (s: string) => [...s].length;
@@ -215,5 +290,11 @@ export const blank = (more: Partial<Form> = {}): Form => ({
   intro: "",
   thanks: "",
   questions: [],
+  destination: "cards",
+  closesAt: null,
+  maxAnswers: 0,
+  keepFor: "1_year",
+  closing: "",
+  contact: "",
   ...more,
 });

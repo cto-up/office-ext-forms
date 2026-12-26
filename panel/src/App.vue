@@ -5,6 +5,7 @@ import { draftOf, type Draft } from "./draft";
 import FormList from "./FormList.vue";
 import FormPage from "./FormPage.vue";
 import NewForm from "./NewForm.vue";
+import Person from "./Person.vue";
 import type { Form, Office, OpenForm } from "./service";
 import { isFrench, wordsIn } from "./words";
 
@@ -12,8 +13,12 @@ const { app } = defineProps<{ app: Office }>();
 const w = wordsIn(app.context.locale);
 const lang = isFrench(app.context.locale) ? 1 : 0;
 const NEW = "new";
+const PERSON = "person";
 
 const at = ref(app.context.page?.path ?? "");
+/** The form of the address, and what of it is shown. */
+const id = computed(() => at.value.split("/")[0]);
+const part = computed(() => at.value.split("/")[1] ?? "");
 /** The forms that are open, and those left before all was saved. */
 const drafts = shallowReactive(new Set<Draft>());
 const here = ref<Draft>();
@@ -42,11 +47,11 @@ function leave() {
   else forget(d);
 }
 
-async function ask(id: string, start?: Form) {
+async function ask(form: string, start?: Form) {
   failed.value = "";
   try {
-    const o = await app.run<OpenForm>("ctoup_forms_open", id ? { id } : {});
-    if (at.value !== (id || NEW)) return;
+    const o = await app.run<OpenForm>("ctoup_forms_open", form ? { id: form } : {});
+    if (id.value !== (form || NEW)) return;
     const d = draftOf(app, o, start) as Draft;
     drafts.add(d);
     fresh.value = !!start;
@@ -62,7 +67,7 @@ function start(form: Form) {
   void ask("", form);
 }
 
-const load = () => (at.value === NEW ? begun && start(begun) : ask(at.value));
+const load = () => (at.value === NEW ? begun && start(begun) : ask(id.value));
 
 function last() {
   if (here.value) forget(here.value);
@@ -70,25 +75,25 @@ function last() {
 }
 
 watch(
-  at,
-  (path) => {
-    if (here.value && here.value.mine.id === path) return;
+  id,
+  (form) => {
+    if (here.value && here.value.mine.id === form) return;
     leave();
     begun = undefined;
     failed.value = "";
-    if (!path || path === NEW) return;
-    const known = [...drafts].find((d) => d.mine.id === path);
+    if (!form || form === NEW || form === PERSON) return;
+    const known = [...drafts].find((d) => d.mine.id === form);
     fresh.value = false;
     if (known) here.value = known;
-    else void ask(path);
+    else void ask(form);
   },
   { immediate: true }
 );
 // A new form has its place in the address once the service has it.
 watch(
   () => here.value?.mine.id,
-  (id, was) => {
-    if (id && !was && at.value === NEW) go(id);
+  (now, was) => {
+    if (now && !was && at.value === NEW) go(now);
   }
 );
 watch(unsaved, (some) => {
@@ -107,7 +112,8 @@ provide("say", (sentence: string, undo?: () => void) =>
 </script>
 
 <template>
-  <FormList v-if="!at" :app :w :unsaved @open="go" @make="go(NEW)" />
+  <FormList v-if="!at" :app :w :unsaved @open="go" @make="go(NEW)" @person="go(PERSON)" />
+  <Person v-else-if="at === PERSON" :app :w @back="go('')" />
   <FormPage
     v-else-if="here"
     :key="here.key"
@@ -115,6 +121,8 @@ provide("say", (sentence: string, undo?: () => void) =>
     :app
     :w
     :fresh
+    :part
+    @part="go($event ? `${here.mine.id}/${$event}` : here.mine.id)"
     @back="go('')"
     @last="last"
     @deleted="

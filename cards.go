@@ -36,7 +36,7 @@ func (s *service) Work(ctx context.Context, all *officeext.Installations) error 
 	var forgot time.Time
 	for {
 		if time.Since(forgot) > forgetEvery {
-			if err := errors.Join(s.db.forgetSenders(ctx), s.db.forgetOldFiles(ctx)); err != nil && ctx.Err() == nil {
+			if err := errors.Join(s.db.forgetSenders(ctx), s.db.forgetOldFiles(ctx), s.db.forgetOldAnswers(ctx)); err != nil && ctx.Err() == nil {
 				s.log.Error("what is past its time was not erased", "error", err)
 			} else {
 				forgot = time.Now()

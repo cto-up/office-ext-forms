@@ -1,30 +1,41 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, useTemplateRef } from "vue";
+import Answers from "./Answers.vue";
 import type { Draft } from "./draft";
 import Editor from "./Editor.vue";
-import { refusedIn, type Office, type Reason } from "./service";
+import { isClosed, refusedIn, type Office, type Reason } from "./service";
+import Settings from "./Settings.vue";
 import Share from "./Share.vue";
 import TryIt from "./TryIt.vue";
 import type { en } from "./words";
 
-const { draft, app, w, fresh } = defineProps<{
+const { draft, app, w, fresh, part } = defineProps<{
   draft: Draft;
   app: Office;
   w: typeof en;
   /** It was just begun: the next thing to type is its title. */
   fresh: boolean;
+  /** What of the form is shown: "" for its questions, answers or settings. */
+  part: string;
 }>();
-const emit = defineEmits<{ back: []; deleted: []; last: [] }>();
+const emit = defineEmits<{ back: []; deleted: []; last: []; part: [part: string] }>();
 const say = inject<(sentence: string) => void>("say")!;
 
 const trying = ref(false);
 const untitled = ref(false);
+/** Said before the form is deleted: how many answers go with it. */
+const deleting = ref(false);
 const problem = ref("");
 const editor = useTemplateRef<InstanceType<typeof Editor>>("editor");
 const share = useTemplateRef<InstanceType<typeof Share>>("share");
 
 const { about } = draft;
 const refused = computed(() => refusedIn(about.counts));
+const parts = computed(() => [
+  ["", w.questions],
+  ["answers", `${w.answersOf} (${about.counts.answers})`],
+  ["settings", w.settings],
+]);
 const reasons = computed(() =>
   Object.entries(about.counts.refused).map(([why, n]) =>
     w.reasons[why as Reason](n)
@@ -40,10 +51,15 @@ const state = computed(() => {
   return draft.mine.id ? w.saved : "";
 });
 
+function show(what: string) {
+  trying.value = false;
+  if (what !== part) emit("part", what);
+}
+
 async function titled(): Promise<boolean> {
   untitled.value = !draft.mine.title.trim();
   if (!untitled.value) return true;
-  trying.value = false;
+  show("");
   await nextTick();
   editor.value?.focusTitle();
   return false;
@@ -64,8 +80,15 @@ async function tryIt() {
   if ((await titled()) && (await draft.save())) trying.value = true;
 }
 
+async function askDelete() {
+  await draft.refresh();
+  if (about.counts.kept) deleting.value = true;
+  else await deleteForm();
+}
+
 async function deleteForm() {
   problem.value = "";
+  deleting.value = false;
   try {
     await app.run("ctoup_forms_delete", { id: draft.mine.id });
     say(w.deleted);
@@ -100,13 +123,39 @@ onUnmounted(app.onRefresh(() => void draft.refresh()));
         v-if="draft.mine.id"
         :label="w.more"
         :items="[{ id: 'delete', label: w.delete, look: 'delete' }]"
-        @pick="deleteForm"
+        @pick="askDelete"
       />
       <office-button @click="tryIt">{{ trying ? w.edit : w.try }}</office-button>
       <office-button look="primary" @click="shareIt">{{ w.share }}</office-button>
     </header>
     <h1 class="sr">{{ draft.mine.title || w.newForm }}</h1>
+    <nav v-if="draft.mine.id" class="parts" :aria-label="w.parts">
+      <button
+        v-for="[what, label] in parts"
+        :key="what"
+        type="button"
+        :aria-current="!trying && what === part ? 'page' : undefined"
+        @click="show(what)"
+      >
+        {{ label }}
+      </button>
+    </nav>
     <div class="notes">
+      <div v-if="deleting" class="note wrong" role="alert">
+        <p>{{ w.deleteKept(about.counts.kept) }}</p>
+        <div class="row wrap">
+          <office-button look="delete" @click="deleteForm">{{
+            w.delete
+          }}</office-button>
+          <office-button @click="deleting = false">{{ w.keep }}</office-button>
+        </div>
+      </div>
+      <p v-if="isClosed(draft.mine, about.counts)" class="note">
+        {{ w.closedNow }}
+        <office-button v-if="part !== 'settings'" look="quiet" @click="show('settings')">{{
+          w.settings
+        }}</office-button>
+      </p>
       <div v-if="draft.refused || problem" class="note wrong" role="alert">
         <p>{{ draft.refused || problem }}</p>
         <office-button
@@ -121,7 +170,7 @@ onUnmounted(app.onRefresh(() => void draft.refresh()));
       <p v-if="untitled && !draft.mine.title.trim()" class="note wrong" role="alert">
         {{ w.titleMissing }}
       </p>
-      <template v-if="!trying">
+      <template v-if="!trying && part !== 'settings'">
         <p v-if="about.counts.waiting" class="note">
           {{ w.waiting(about.counts.waiting) }}
         </p>
@@ -134,13 +183,21 @@ onUnmounted(app.onRefresh(() => void draft.refresh()));
             <li v-for="why in reasons" :key="why">{{ why }}</li>
           </ul>
         </div>
-        <p v-if="about.counts.answers" class="note">
+        <p v-if="about.counts.answers && !part" class="note">
           {{ w.answered(about.counts.answers) }}
         </p>
       </template>
     </div>
-    <TryIt v-if="trying" :id="draft.mine.id" :app :w />
-    <main v-show="!trying" class="editor">
+    <TryIt
+      v-if="trying"
+      :id="draft.mine.id"
+      :cards="draft.mine.destination === 'cards'"
+      :app
+      :w
+    />
+    <Answers v-else-if="part === 'answers'" :id="draft.mine.id" :app :w />
+    <Settings v-else-if="part === 'settings'" :draft :w />
+    <main v-show="!trying && !part" class="editor">
       <Editor ref="editor" :draft :w />
     </main>
     <Share

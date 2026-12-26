@@ -177,7 +177,9 @@ type pageView struct {
 	// Lang is that of the author's words.
 	Lang                 string
 	Heading, Text, Intro string
-	Again                string
+	// Ask says whom to ask, on a form that is closed.
+	Ask   string
+	Again string
 
 	Form      bool
 	Questions []questionView

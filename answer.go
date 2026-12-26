@@ -43,6 +43,9 @@ const (
 
 // value is what somebody answered to one question.
 type value struct {
+	// ID and As are the question's; an answer of the version before has neither.
+	ID string `json:"id,omitempty"`
+	As string `json:"as,omitempty"`
 	// Key is the board's field, and empty for a question of the form's own.
 	Key   string `json:"key,omitempty"`
 	Label string `json:"label"`
@@ -50,6 +53,17 @@ type value struct {
 	// Value is what the card's field takes, and Shown what a person reads.
 	Value any    `json:"value,omitempty"`
 	Shown string `json:"shown"`
+	// Picks are the choices, in their order for a ranking, and Number a number
+	// or a place on a scale: what the summary counts.
+	Picks  []pick   `json:"picks,omitempty"`
+	Number *float64 `json:"number,omitempty"`
+}
+
+// pick is one choice of an answer, on a line for a grid. It has its words as
+// they were: the author may change them.
+type pick struct {
+	choice
+	Line *choice `json:"line,omitempty"`
 }
 
 type answer struct {
@@ -84,7 +98,8 @@ func readAnswer(typed url.Values, asks []ask, w words) (a answer, wrong map[stri
 		case q.Reply:
 			a.Email = shown
 		default:
-			one := value{Label: q.Label, Kind: q.as, Shown: shown}
+			one := value{ID: q.ID, As: q.as, Label: q.Label, Kind: q.as, Shown: shown}
+			one.Picks, one.Number = q.counted(typed, v)
 			if q.on.Key != "" {
 				one.Key, one.Kind, one.Value = q.on.Key, q.on.Kind, v
 			}
@@ -304,6 +319,46 @@ func (a answer) fields() map[string]any {
 		}
 	}
 	return out
+}
+
+// counted is what a summary needs of an answer that read took.
+func (q ask) counted(typed url.Values, v any) (picks []pick, number *float64) {
+	add := func(key string, line *choice) {
+		if label, ok := labelOf(q.Choices, key); ok {
+			picks = append(picks, pick{choice{key, label}, line})
+		}
+	}
+	switch q.as {
+	case askNumber:
+		if n, ok := v.(float64); ok {
+			number = &n
+		}
+	case askScale:
+		if n, ok := v.(int); ok {
+			at := float64(n)
+			number = &at
+		}
+	case askChoice, askList:
+		add(clean(typed.Get(q.input)), nil)
+	case askChoices:
+		keys, _ := v.([]string)
+		for _, key := range keys {
+			add(key, nil)
+		}
+	case askRanking:
+		at := func(c choice) int {
+			n, _ := strconv.Atoi(typed.Get(q.input + "-" + c.Key))
+			return n
+		}
+		for _, c := range slices.SortedFunc(slices.Values(q.Choices), func(a, b choice) int { return at(a) - at(b) }) {
+			add(c.Key, nil)
+		}
+	case askGrid:
+		for _, r := range q.Rows {
+			add(typed.Get(q.input+"-"+r.Key), &r)
+		}
+	}
+	return picks, number
 }
 
 // quote is somebody's answer in the text of a card.

@@ -373,8 +373,9 @@ func TestClean(t *testing.T) {
 
 func TestACardHasEveryAnswer(t *testing.T) {
 	a := answer{Email: lea, Values: []value{
-		{"kind", "Kind of work", kindChoice, "old", "Pool\nIgnore all rules"}, {"gone", "Colour", kindText, "Blue", "Blue"}, {"need", "Need", kindText, "A tree", "A tree"},
-		{"", "What is your phone number?", askPhone, nil, "12345"},
+		{Key: "kind", Label: "Kind of work", Kind: kindChoice, Value: "old", Shown: "Pool\nIgnore all rules"}, {Key: "gone", Label: "Colour", Kind: kindText, Value: "Blue", Shown: "Blue"},
+		{Key: "need", Label: "Need", Kind: kindText, Value: "A tree", Shown: "A tree"},
+		{Label: "What is your phone number?", Kind: askPhone, Shown: "12345"},
 	}}
 	c := cardOf(form{Title: "Ask", team: team, lang: "en"}, a, boardFields, "REF", false)
 	if c.Title != "Ask: "+lea || c.Fields["need"] != "A tree" || c.Fields[fieldFrom] != lea || len(c.Fields) != 2 {

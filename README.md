@@ -1,8 +1,8 @@
 # Forms
 
-The extension `com.ctoup.forms` of Office: people without an account answer a public form, and each answer is a card on the board of a team. A question fills a field of the board, or is one of the form's own, and its answer is then in the description of the card.
+The extension `com.ctoup.forms` of Office: people without an account answer a public form. Each answer is a card on the board of a team, or only kept to be read, and the page adds them up. A question fills a field of the board, or is one of the form's own, and its answer is then in the description of the card.
 
-To use it: [Make a form](docs/make-a-form.md).
+To use it: [Make a form](docs/make-a-form.md), then [Read the answers of a form](docs/read-the-answers-of-a-form.md).
 
 ## Run it
 
@@ -79,6 +79,11 @@ OFFICE_EXT_TEST_DSN='postgres://role:…@127.0.0.1/db' go test -count=1 ./...
 | The time to send one; answers with files read at once | 15 minutes, never 30 seconds of silence; 30 (`sendLimit`, `silence`, `atOnceSent`) | Refused; what was typed stays |
 | Answers | 5 an hour from one email address, 60 an hour from one network, 200 a day for an organization (`ceilings`) | Refused with when to try again, kept, counted for the author |
 
+| What a closed form says, and whom to ask | 500 and 200 characters (`maxClosing`, `maxContact`) | Refused, kept on the page |
+| The number of answers that closes a form; its closing date | 1 to 10,000; 10 years ahead (`maxAnswers`, `farthestClose`) | Refused, kept on the page |
+| A summary; one export | The latest 10,000 answers (`maxSummed`), and 20 MB of text for the export (`maxExport`) | It says how many it has; the next ones are in another file |
+| Answers read at once | 20 (`atOnceRead`); fewer, then shorter, for an AI agent, which gets 16 KB | It says that more follow, or that texts are shortened |
+
 > Note: the page Forms saves what is typed by itself, in few changes: Office takes 300 an hour from one person. The first 200 of an hour go at most every 5 seconds, the next ones every 40 seconds, or with **Save now** (`panel/src/draft.ts`).
 
 > Note: a save sends only what changed. Two people who edit one form keep each other's questions; for the same text, the last one saved stays.
@@ -88,16 +93,18 @@ OFFICE_EXT_TEST_DSN='postgres://role:…@127.0.0.1/db' go test -count=1 ./...
 | What | Until |
 | --- | --- |
 | A form | Somebody deletes it, or the extension's data is erased |
-| What a visitor wrote | Its card is made, in seconds; when Office is away, until it is back |
+| What a visitor wrote | 30 days, 1 year or until erased, as its author set; 1 year at first. Sooner when somebody of the team erases it by email address, or deletes the form. The hourly work erases it, never before its card is made |
 | A file | Its card has it, in seconds; 30 days at most (`fileLast`). No address of the service gives it back |
 | An answer that is not sent | Nowhere: it is lost when the page is closed |
 | A hash of the email address and of the network, made with `ENCRYPTION_KEY` | A day |
-| That an answer came, when, and its card | The form is deleted |
+| That an answer came, when, and its card | The form is deleted. Erasing answers does not open a form again |
 | How many were refused, by day and reason | The form is deleted |
 
 No cookie, no script of anybody else, no address in the logs. Robots are stopped by a hidden field, a signed mark in the page, and the time it took to fill it in.
 
-A card says that a stranger wrote its values, and that an AI agent reads them as data.
+A card says that a stranger wrote its values, and that an AI agent reads them as data. The command that reads answers gives what they wrote under `quoted`.
+
+Who reads the answers: Office runs the page Forms for the members of its team only. For anybody else, an AI agent first, the service asks Office for the board as that person, and refuses when Office does.
 
 ## License
 

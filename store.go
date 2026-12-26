@@ -15,8 +15,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// migrations make the service's own tables. What a visitor wrote, in told, is
-// kept until its card exists and has its files; sender and network are hashes, kept for a day.
+// migrations make the service's own tables. What a visitor wrote waits in told
+// for its card and its files, and stays in said for as long as the form keeps
+// answers; sender and network are hashes, kept for a day.
 var migrations = []string{
 	`CREATE TABLE {prefix}_forms (
 		id text PRIMARY KEY,
@@ -85,6 +86,18 @@ var migrations = []string{
 		PRIMARY KEY (file_id, n)
 	);
 	ALTER TABLE {prefix}_file_pieces ALTER COLUMN data SET STORAGE EXTERNAL;`,
+	// An answer that came before has nothing in said: it is on its card only.
+	`ALTER TABLE {prefix}_forms
+		ADD COLUMN destination text NOT NULL DEFAULT 'cards',
+		ADD COLUMN closes_at timestamptz,
+		ADD COLUMN max_answers integer NOT NULL DEFAULT 0,
+		ADD COLUMN keep_for text NOT NULL DEFAULT '1_year',
+		ADD COLUMN closing text NOT NULL DEFAULT '',
+		ADD COLUMN contact text NOT NULL DEFAULT '';
+	ALTER TABLE {prefix}_answers ADD COLUMN said jsonb;
+	CREATE INDEX {prefix}_answers_form ON {prefix}_answers (form_id, id);
+	CREATE INDEX {prefix}_answers_email ON {prefix}_answers (installation_id, lower(said->>'email')) WHERE said IS NOT NULL;
+	CREATE INDEX {prefix}_answers_kept ON {prefix}_answers (sent_at) WHERE said IS NOT NULL;`,
 }
 
 const (
@@ -124,11 +137,13 @@ var (
 	errFull   = errors.New("the team has as many forms as it may")
 )
 
-const formColumns = `f.id, f.installation_id::text, f.team_id, f.author_id, f.lang, f.title, f.intro, f.thanks, f.questions, f.version`
+const formColumns = `f.id, f.installation_id::text, f.team_id, f.author_id, f.lang, f.title, f.intro, f.thanks, f.questions, f.version,
+	f.destination, f.closes_at, f.max_answers, f.keep_for, f.closing, f.contact`
 
 func scanForm(row pgx.Row, more ...any) (form, error) {
 	var f form
-	err := row.Scan(append([]any{&f.ID, &f.installation, &f.team, &f.author, &f.lang, &f.Title, &f.Intro, &f.Thanks, &f.Questions, &f.Version}, more...)...)
+	err := row.Scan(append([]any{&f.ID, &f.installation, &f.team, &f.author, &f.lang, &f.Title, &f.Intro, &f.Thanks, &f.Questions, &f.Version,
+		&f.Destination, &f.ClosesAt, &f.MaxAnswers, &f.KeepFor, &f.Closing, &f.Contact}, more...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return f, errNoForm
 	}
@@ -166,12 +181,14 @@ func (s *store) save(ctx context.Context, empty form, id string, change func(was
 			return err
 		}
 		if id == "" {
-			f, err = scanForm(tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_forms AS f (id, installation_id, team_id, author_id, lang, title, intro, thanks, questions)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+formColumns), rand.Text(), f.installation, f.team, f.author, f.lang, f.Title, f.Intro, f.Thanks, questions))
+			f, err = scanForm(tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_forms AS f (id, installation_id, team_id, author_id, lang, title, intro, thanks, questions, destination, closes_at, max_answers, keep_for, closing, contact)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING `+formColumns), rand.Text(), f.installation, f.team, f.author, f.lang, f.Title, f.Intro, f.Thanks, questions,
+				f.Destination, f.ClosesAt, f.MaxAnswers, f.KeepFor, f.Closing, f.Contact))
 			return err
 		}
-		f, err = scanForm(tx.QueryRow(ctx, sql(`UPDATE {prefix}_forms f SET title = $2, intro = $3, thanks = $4, questions = $5, version = version + 1, updated_at = now()
-			WHERE id = $1 RETURNING `+formColumns), id, f.Title, f.Intro, f.Thanks, questions))
+		f, err = scanForm(tx.QueryRow(ctx, sql(`UPDATE {prefix}_forms f SET title = $2, intro = $3, thanks = $4, questions = $5, version = version + 1, updated_at = now(),
+			destination = $6, closes_at = $7, max_answers = $8, keep_for = $9, closing = $10, contact = $11
+			WHERE id = $1 RETURNING `+formColumns), id, f.Title, f.Intro, f.Thanks, questions, f.Destination, f.ClosesAt, f.MaxAnswers, f.KeepFor, f.Closing, f.Contact))
 		return err
 	})
 	return f, err
@@ -201,6 +218,8 @@ func oneAtATime(ctx context.Context, tx pgx.Tx, installation string) error {
 // counts are what became of a form's answers.
 type counts struct {
 	Answers int `json:"answers"`
+	// Kept are those whose words this service still has.
+	Kept int `json:"kept"`
 	// Waiting are those whose card is not made yet.
 	Waiting int `json:"waiting"`
 	// Files are those whose card is made, and has not all their files.
@@ -209,6 +228,7 @@ type counts struct {
 }
 
 const countColumns = `(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND NOT a.test),
+	(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND a.said IS NOT NULL),
 	(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND a.told IS NOT NULL AND a.card_id = ''),
 	(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND a.told IS NOT NULL AND a.card_id <> ''),
 	(SELECT COALESCE(jsonb_object_agg(reason, n), '{}') FROM (SELECT reason, sum(n) AS n FROM {prefix}_refused r
@@ -226,14 +246,14 @@ func (s *store) list(ctx context.Context, installation, team string) ([]listed, 
 		return nil, fmt.Errorf("list the forms: %w", err)
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (l listed, err error) {
-		l.form, err = scanForm(row, &l.Answers, &l.Waiting, &l.Files, &l.Refused)
+		l.form, err = scanForm(row, &l.Answers, &l.Kept, &l.Waiting, &l.Files, &l.Refused)
 		return l, err
 	})
 }
 
 func (s *store) counts(ctx context.Context, f form) (c counts, err error) {
 	err = s.pool.QueryRow(ctx, sql(`SELECT `+countColumns+` FROM {prefix}_forms f WHERE f.installation_id = $1 AND f.id = $2`), f.installation, f.ID, refusedDays).
-		Scan(&c.Answers, &c.Waiting, &c.Files, &c.Refused)
+		Scan(&c.Answers, &c.Kept, &c.Waiting, &c.Files, &c.Refused)
 	return c, err
 }
 
@@ -267,6 +287,8 @@ const (
 	refusedFile = "file"
 	// refusedRoom is an answer whose files are over maxFilesWaiting.
 	refusedRoom = "room"
+	// refusedClosed is an answer that came once the form was closed.
+	refusedClosed = "closed"
 )
 
 // ceiling is how many answers an organization takes within a time.
@@ -306,9 +328,13 @@ type visit struct {
 // take keeps an answer, or says which ceiling it is over. kept is false for one
 // that is here already.
 func (s *store) take(ctx context.Context, f form, v visit) (kept bool, err error) {
-	told, err := json.Marshal(v.answer)
+	said, err := json.Marshal(v.answer)
 	if err != nil {
 		return false, err
+	}
+	told := said
+	if f.Destination == toAnswers {
+		told = nil
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if err := oneAtATime(ctx, tx, f.installation); err != nil {
@@ -317,6 +343,11 @@ func (s *store) take(ctx context.Context, f form, v visit) (kept bool, err error
 		var before bool
 		if err := tx.QueryRow(ctx, sql(`SELECT EXISTS (SELECT 1 FROM {prefix}_answers WHERE form_id = $1 AND key = $2)`), f.ID, v.key).Scan(&before); err != nil || before {
 			return err
+		}
+		if shut, err := isClosed(ctx, tx, f.ID); err != nil {
+			return err
+		} else if shut {
+			return errClosed
 		}
 		for _, c := range ceilings {
 			who := map[string]string{refusedEmail: v.sender, refusedNetwork: v.network}[c.reason]
@@ -332,8 +363,8 @@ func (s *store) take(ctx context.Context, f form, v visit) (kept bool, err error
 			}
 		}
 		var row int64
-		if err := tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_answers (installation_id, form_id, key, ref, sender, network, told) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`),
-			f.installation, f.ID, v.key, newRef(), v.sender, v.network, told).Scan(&row); err != nil {
+		if err := tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_answers (installation_id, form_id, key, ref, sender, network, told, said) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`),
+			f.installation, f.ID, v.key, newRef(), v.sender, v.network, told, said).Scan(&row); err != nil {
 			return fmt.Errorf("keep an answer: %w", err)
 		}
 		kept = true
@@ -387,7 +418,7 @@ func (s *store) asking(ctx context.Context, w waiting) error {
 	return err
 }
 
-// made forgets what the visitor wrote: it is on the card. If it has files, told
+// made ends the wait of an answer: it is on the card. If it has files, told
 // stays until the card has them.
 func (s *store) made(ctx context.Context, w waiting, card string) error {
 	_, err := s.exec(ctx, "keep the card", `UPDATE {prefix}_answers SET card_id = $2, creating = false, attempts = 0, next_at = now(),

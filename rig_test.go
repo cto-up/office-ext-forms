@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -123,6 +124,7 @@ type rig struct {
 	in     *officeexttest.Installation
 	all    *officeext.Installations
 	board  *atomic.Pointer[[]field]
+	seen   atomic.Pointer[[]boardCard]
 	logs   *logs
 }
 
@@ -153,10 +155,44 @@ func newRig(t *testing.T) *rig {
 	r.office = officeexttest.New(t, hand, "extension.json", officeexttest.WithStore(r.pg), officeexttest.WithLogger(logger))
 	r.all = <-hand.all
 	r.office.Answer("office_list_board_columns", func(json.RawMessage) (any, error) {
-		return map[string]any{"columns": []any{}, "fields": *r.board.Load()}, nil
+		return map[string]any{"columns": []column{{ID: "c1", Name: "To plan"}, {ID: "c2", Name: "", Done: true}}, "fields": *r.board.Load()}, nil
 	})
+	r.office.Answer("office_list_items", r.items)
 	r.in = r.office.Install(nil)
 	return r
+}
+
+// look notes the cards there are, for items: a tool may not ask the fake Office
+// for them while it answers.
+func (r *rig) look() {
+	all := []boardCard{}
+	for _, c := range r.office.Cards() {
+		from, _ := c.Field(fieldFrom).(string)
+		all = append(all, boardCard{c.ID, "c1", "TODO", from})
+	}
+	r.seen.Store(&all)
+}
+
+type boardCard struct {
+	ID       string `json:"id"`
+	ColumnID string `json:"columnId"`
+	Status   string `json:"status"`
+	from     string
+}
+
+// items are the cards of some addresses, as they were at the last look.
+func (r *rig) items(args json.RawMessage) (any, error) {
+	var a struct{ Fields map[string][]string }
+	_ = json.Unmarshal(args, &a)
+	out := []boardCard{}
+	if all := r.seen.Load(); all != nil {
+		for _, c := range *all {
+			if slices.Contains(a.Fields[fieldFrom], c.from) {
+				out = append(out, c)
+			}
+		}
+	}
+	return map[string]any{"items": out, "truncated": false}, nil
 }
 
 func (r *rig) run(key string, input map[string]any) *officeexttest.Run {
@@ -246,6 +282,7 @@ func (r *rig) deliver() {
 		n, err := r.x.deliver(context.Background(), r.all)
 		must(r.t, err)
 		if n < atOnce {
+			r.look()
 			return
 		}
 	}

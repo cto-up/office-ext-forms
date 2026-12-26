@@ -1,8 +1,8 @@
 import { withoutLost } from "./conditions";
-import { question, type Form, type Question } from "./service";
+import { question, type Form, type Question, type Settings } from "./service";
 
 /** What somebody did to a form since they last had it, as the service takes it. */
-export interface Change {
+export interface Change extends Partial<Settings> {
   id?: string;
   title?: string;
   intro?: string;
@@ -12,7 +12,25 @@ export interface Change {
   order?: string[];
 }
 
-const TEXTS = ["title", "intro", "thanks"] as const;
+/** What has one value: of two changes, the last one stays. */
+const PARTS = [
+  "title",
+  "intro",
+  "thanks",
+  "destination",
+  "closesAt",
+  "maxAnswers",
+  "keepFor",
+  "closing",
+  "contact",
+] as const;
+const put = <K extends (typeof PARTS)[number]>(
+  to: Partial<Pick<Form, K>>,
+  part: K,
+  from: Partial<Pick<Form, K>>
+) => {
+  if (from[part] !== undefined) to[part] = from[part];
+};
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -20,7 +38,7 @@ const same = (a: unknown, b: unknown) =>
 /** What changed from one to the other, or nothing. */
 export function diff(from: Form, to: Form): Change | undefined {
   const out: Change = {};
-  for (const t of TEXTS) if (from[t] !== to[t]) out[t] = to[t];
+  for (const p of PARTS) if (from[p] !== to[p]) put(out, p, to);
   const was = new Map(from.questions.map((q) => [q.id, q]));
   const now = new Set(to.questions.map((q) => q.id));
   const questions = to.questions.flatMap((q) => {
@@ -53,7 +71,7 @@ export function apply(form: Form, c: Change = {}): Form {
   out.questions = withoutLost(
     out.questions.filter((q) => !c.removed?.includes(q.id))
   );
-  for (const t of TEXTS) out[t] = c[t] ?? form[t];
+  for (const p of PARTS) put(out, p, c);
   return out;
 }
 

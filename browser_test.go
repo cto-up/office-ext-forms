@@ -52,6 +52,7 @@ func TestForTheBrowser(t *testing.T) {
 			Input           map[string]any
 		}
 		_ = json.NewDecoder(req.Body).Decode(&a)
+		r.look()
 		run := r.in.RunOnPage(officeexttest.Person(a.Person), team, a.Command, a.Input)
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": run.Status(), "sentence": run.Sentence(), "data": run.Data()})
 	})

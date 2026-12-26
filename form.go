@@ -31,6 +31,7 @@ type form struct {
 	Intro     string     `json:"intro"`
 	Thanks    string     `json:"thanks"`
 	Questions []question `json:"questions"`
+	settings
 
 	installation, team, author string
 	// lang is the language of whoever made it, and of its cards.
@@ -59,12 +60,15 @@ type change struct {
 	Removed   []string          `json:"removed"`
 	// Order is empty when nothing was added or moved.
 	Order []string `json:"order"`
+	// raw is all of it, with the settings that changed.
+	raw []byte
 }
 
 func readChange(raw string) (c change, err error) {
 	if json.Unmarshal([]byte(raw), &c) != nil {
 		return c, errNotOurs
 	}
+	c.raw = []byte(raw)
 	return c, nil
 }
 
@@ -74,6 +78,13 @@ func (c change) apply(f form) (form, error) {
 		if text != nil {
 			*to = *text
 		}
+	}
+	if f.ClosesAt != nil {
+		at := *f.ClosesAt
+		f.ClosesAt = &at
+	}
+	if c.raw != nil && json.Unmarshal(c.raw, &f.settings) != nil {
+		return f, errNotOurs
 	}
 	for _, raw := range c.Questions {
 		var q question
@@ -173,6 +184,9 @@ func (f *form) check(fields []field, was form) error {
 		return problem("questions",
 			fmt.Sprintf("All the questions together take %d files; the limit for one answer is %d. Take off %d.", files, maxFiles, files-maxFiles),
 			fmt.Sprintf("Les questions prennent ensemble %d fichiers ; la limite pour une réponse est %d. Retirez-en %d.", files, maxFiles, files-maxFiles))
+	}
+	if err := f.checkSettings(files); err != nil {
+		return err
 	}
 	raw, err := json.Marshal(f.Questions)
 	if err != nil {

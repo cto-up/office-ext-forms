@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"net/url"
 	"slices"
+	"time"
 
 	officeext "github.com/cto-up/office-ext-go"
 )
@@ -42,20 +43,25 @@ func explained(err error) error {
 	return err
 }
 
-type summary struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
+// listedForm is a form in the list of the page Forms.
+type listedForm struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Closed bool   `json:"closed"`
 	counts
 }
 
 func (s *service) list(ctx context.Context, in officeext.Installation, run officeext.Run) (string, error) {
+	if run.TeamID == "" {
+		return s.listForAgent(ctx, in, run)
+	}
 	forms, err := s.db.list(ctx, in.ID, run.TeamID)
 	if err != nil {
 		return "", err
 	}
-	out := make([]summary, len(forms))
+	out := make([]listedForm, len(forms))
 	for i, f := range forms {
-		out[i] = summary{f.ID, f.Title, f.counts}
+		out[i] = listedForm{f.ID, f.Title, f.closed(f.Answers, time.Now()), f.counts}
 	}
 	return saidDone.In(run.Locale), run.SetData(map[string]any{"forms": out})
 }
@@ -89,6 +95,7 @@ var limits = map[string]int{
 	"title": maxTitle, "intro": maxIntro, "thanks": maxThanks, "questions": maxQuestions, "form": maxForm,
 	"label": maxLabel, "help": maxHelp, "choices": maxChoices, "choice": maxChoice, "rows": maxRows, "columns": maxColumns, "end": maxEnd, "scale": maxScale,
 	"files": maxFiles, "rules": maxRules, "ruleValue": maxRuleValue, "fileMegabytes": maxFile >> 20,
+	"closing": maxClosing, "contact": maxContact, "maxAnswers": maxAnswers, "address": maxAddress,
 }
 
 func (s *service) open(ctx context.Context, in officeext.Installation, run officeext.Run) (string, error) {
@@ -102,7 +109,7 @@ func (s *service) open(ctx context.Context, in officeext.Installation, run offic
 	}
 	w := wordsIn(run.Locale)
 	brand := s.brandOf(ctx, in)
-	out := openForm{Form: form{Questions: []question{}}, Fields: fields, Org: brand.Name, Logo: previewLogo(brand), Counts: counts{Refused: map[string]int{}}, Limits: limits, Words: pageWords(w, brand.Name), FileKinds: w.FileKinds}
+	out := openForm{Form: form{Questions: []question{}, settings: usual}, Fields: fields, Org: brand.Name, Logo: previewLogo(brand), Counts: counts{Refused: map[string]int{}}, Limits: limits, Words: pageWords(w, brand.Name), FileKinds: w.FileKinds}
 	if input.ID != "" {
 		if out.Form, err = s.db.form(ctx, in.ID, run.TeamID, input.ID); err != nil {
 			return "", explained(err)
@@ -183,7 +190,7 @@ func (s *service) save(ctx context.Context, in officeext.Installation, run offic
 	if err != nil {
 		return "", err
 	}
-	empty := form{installation: in.ID, team: run.TeamID, author: run.By.ID, lang: wordsIn(run.Locale).Lang}
+	empty := form{settings: usual, installation: in.ID, team: run.TeamID, author: run.By.ID, lang: wordsIn(run.Locale).Lang}
 	f, err := s.db.save(ctx, empty, c.ID, func(was form) (form, error) {
 		now, err := c.apply(was)
 		if err != nil {
@@ -204,6 +211,8 @@ func (s *service) save(ctx context.Context, in officeext.Installation, run offic
 type tried struct {
 	Page string    `json:"page"`
 	Card *testCard `json:"card,omitempty"`
+	// Answer is what a form without cards would keep.
+	Answer []shown `json:"answer,omitempty"`
 }
 
 type testCard struct {
@@ -266,6 +275,18 @@ func (s *service) try(ctx context.Context, in officeext.Installation, run office
 		}
 		return saidDone.In(run.Locale), run.SetData(tried{Page: page})
 	}
+	from := officeext.Text{"en": "From (not checked)", "fr": "De (non vérifié)"}
+	values := []shown{{from.In(run.Locale), a.Email}}
+	for _, v := range a.Values {
+		values = append(values, shown{v.Label, v.Shown})
+	}
+	thanks, err := draw("body", sentView(f, d.org, d.logo, "", w))
+	if err != nil {
+		return "", err
+	}
+	if f.Destination == toAnswers {
+		return saidDone.In(run.Locale), run.SetData(tried{Page: thanks, Answer: values})
+	}
 	ref := newRef()
 	card := cardOf(f, a, fields, ref, true)
 	id, err := run.AsPerson.CreateCard(ctx, card)
@@ -276,16 +297,7 @@ func (s *service) try(ctx context.Context, in officeext.Installation, run office
 		return "", err
 	}
 	joined = a.files
-	page, err := draw("body", sentView(f, d.org, d.logo, "", w))
-	if err != nil {
-		return "", err
-	}
-	from := officeext.Text{"en": "From (not checked)", "fr": "De (non vérifié)"}
-	out := tried{Page: page, Card: &testCard{ID: id, URL: in.OfficeURL + "/i/" + id, Title: card.Title, Tag: testTag, Values: []shown{{from.In(run.Locale), a.Email}}}}
-	for _, v := range a.Values {
-		out.Card.Values = append(out.Card.Values, shown{v.Label, v.Shown})
-	}
-	return saidDone.In(run.Locale), run.SetData(out)
+	return saidDone.In(run.Locale), run.SetData(tried{Page: thanks, Card: &testCard{ID: id, URL: cardURL(in, id), Title: card.Title, Tag: testTag, Values: values}})
 }
 
 // pickedFiles keeps those somebody picked in the page Forms: typed has their ids,

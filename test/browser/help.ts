@@ -26,7 +26,7 @@ export async function cards(page: Page) {
 /** The path of a link: this test's service sends it on, as Office does. */
 export const here = (address: string) => new URL(address).pathname;
 
-export async function madeWith(page: Page, title: string, questions: object[], person = "ana") {
+export async function madeWith(page: Page, title: string, questions: object[], person = "ana", more: object = {}) {
   const res = await page.request.post("/run", {
     data: {
       person,
@@ -37,6 +37,7 @@ export async function madeWith(page: Page, title: string, questions: object[], p
           intro: person === "zoe" ? "Dites-nous ce qu'il vous faut. Nous rappelons sous deux jours." : "Tell us what you need. We call you back within two days.",
           thanks: "We call you on Monday.",
           questions,
+          ...more,
         }),
       },
     },
@@ -54,4 +55,15 @@ export async function violations(page: Page) {
     });
     return violations.map((v: any) => `${v.id}: ${v.nodes[0].html}`);
   });
+}
+
+/** What is wrong for WCAG in the page Forms. */
+export async function violationsIn(page: Page) {
+  const frame = page.frames()[1];
+  await frame.evaluate(axe);
+  return frame.evaluate(async () =>
+    (await (window as any).axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] })).violations.map(
+      (v: any) => `${v.id}: ${v.nodes.map((n: any) => `${n.html} ${n.failureSummary}`).join(" ")}`
+    )
+  );
 }

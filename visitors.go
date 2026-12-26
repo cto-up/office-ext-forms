@@ -167,8 +167,21 @@ func (s *service) find(w http.ResponseWriter, r *http.Request, l link) (opened, 
 	return o, true
 }
 
+// closed keeps what was typed on the page: its script says this over the form.
+func (s *service) closed(w http.ResponseWriter, r *http.Request, o opened) {
+	p := messageView(o.w.ClosedTitle, "", o.brand.Name, o.logo, o.w)
+	p.Lang, p.Text, p.Ask = o.closedSays(o.w)
+	s.answer(w, r, http.StatusGone, p)
+}
+
 func (s *service) show(w http.ResponseWriter, r *http.Request, l link) {
 	if o, ok := s.find(w, r, l); ok {
+		if shut, err := isClosed(r.Context(), s.db.pool, o.form.ID); err != nil {
+			s.log.Error("the answers of a form were not counted", "error", err)
+		} else if shut {
+			s.closed(w, r, o)
+			return
+		}
 		d := o.drawing()
 		d.token = s.mark(o.form.ID, time.Now())
 		s.answer(w, r, http.StatusOK, d.view())
@@ -375,7 +388,16 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 					joined = a.files
 				}
 				s.work()
+				if kept && o.form.Destination == toAnswers {
+					s.tellPage(r.Context(), o.place.in, o.form.team)
+				}
 				http.Redirect(w, r, l.path()+"/sent", http.StatusSeeOther)
+				return
+			case errors.Is(err, errClosed):
+				s.closed(w, r, o)
+				if err := s.db.refuse(r.Context(), o.form, refusedClosed); err != nil {
+					s.log.Error("a refusal was not counted", "error", err)
+				}
 				return
 			case !errors.As(err, &over):
 				s.log.Error("an answer was not kept", "error", err)
