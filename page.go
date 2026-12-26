@@ -185,12 +185,29 @@ type pageView struct {
 	Questions []questionView
 	Problem   string
 	Token     string
-	// Focus is where a page that says a problem and has no wrong question starts.
-	Focus bool
+	// Focus is where a page that says a problem and has no wrong question starts,
+	// and Start one that begins at its title.
+	Focus, Start bool
+	// Action is where the form goes, and Later whether it can wait for later:
+	// under the link of Saved, once there is one.
+	Action string
+	Later  bool
+	Saved  *linkView
+	Notice string
+	// Request is what the page of a private link says of one.
+	Request *requestView
 
 	Nonce string
 	CSS   template.CSS
 	JS    template.JS
+}
+
+// linkView is a private link, to copy.
+type linkView struct {
+	W              words
+	Address, About string
+	Token          string
+	Focus          bool
 }
 
 func (p pageView) Privacy() string {
@@ -221,6 +238,10 @@ type drawing struct {
 	problem string
 	token   string
 	w       words
+
+	action, notice string
+	later          bool
+	saved          *linkView
 }
 
 func (d drawing) view() pageView {
@@ -228,7 +249,8 @@ func (d drawing) view() pageView {
 	if title == "" {
 		title = d.w.Untitled
 	}
-	p := pageView{W: d.w, Title: title, Org: d.org, Logo: d.logo, Lang: d.form.lang, Heading: title, Intro: strings.TrimSpace(d.form.Intro), Form: true, Problem: d.problem, Token: d.token}
+	p := pageView{W: d.w, Title: title, Org: d.org, Logo: d.logo, Lang: d.form.lang, Heading: title, Intro: strings.TrimSpace(d.form.Intro), Form: true, Problem: d.problem, Token: d.token,
+		Action: d.action, Later: d.later, Saved: d.saved, Notice: d.notice}
 	for _, a := range d.asks {
 		q := viewOf(a, d.typed, d.form.lang, d.w)
 		q.Error = d.wrong[a.input]
@@ -250,7 +272,7 @@ func (d drawing) view() pageView {
 }
 
 func sentView(f form, org string, logo template.URL, again string, w words) pageView {
-	p := pageView{W: w, Title: w.SentTitle, Org: org, Logo: logo, Lang: f.lang, Heading: w.SentTitle, Text: strings.TrimSpace(f.Thanks), Again: again, Focus: true}
+	p := pageView{W: w, Title: w.SentTitle, Org: org, Logo: logo, Lang: f.lang, Heading: w.SentTitle, Text: strings.TrimSpace(f.Thanks), Again: again, Start: true}
 	if p.Text == "" {
 		p.Lang, p.Text = w.Lang, w.Thanks
 	}

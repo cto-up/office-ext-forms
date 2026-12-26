@@ -23,6 +23,10 @@ const PARTS = [
   "keepFor",
   "closing",
   "contact",
+  "follow",
+  "received",
+  "handled",
+  "done",
 ] as const;
 const put = <K extends (typeof PARTS)[number]>(
   to: Partial<Pick<Form, K>>,

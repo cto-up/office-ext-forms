@@ -187,7 +187,7 @@ for (const { width, dark, locale } of [
       expect(await violationsIn(page)).toEqual([]);
       expect(await page.frames()[1].evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       expect(await page.frames()[1].evaluate(() => [...document.querySelectorAll("main :is(input, select, summary)")].filter((e) => e.getBoundingClientRect().right > (e.closest("section, fieldset, details, form") ?? e).getBoundingClientRect().right).length)).toBe(0);
-      expect(await page.frames()[1].evaluate(() => [...document.querySelectorAll("main :is(input:not([type=radio]), select, summary, nav button)")].filter((e) => e.getBoundingClientRect().height < 40).length)).toBe(0);
+      expect(await page.frames()[1].evaluate(() => [...document.querySelectorAll("main :is(input:not([type=radio], [type=checkbox]), select, summary, nav button, .pick)")].filter((e) => e.getBoundingClientRect().height < 40).length)).toBe(0);
       if (!process.env.SHOTS) return;
       const { height } = page.viewportSize()!;
       await page.setViewportSize({ width, height: 2600 });

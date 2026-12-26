@@ -21,6 +21,11 @@ declare global {
     paths: string[];
     links: string[];
     unsaved: boolean;
+    /** The card of a panel; none for the page Forms. */
+    CARD: string;
+    panel(card: string, ops?: unknown[]): Promise<{ version: number; elements: object }>;
+    /** Has the panel show what is on the card now. */
+    look(): Promise<void>;
     ask(
       command: string,
       input: unknown
@@ -39,9 +44,29 @@ const frame = document.querySelector("iframe")!;
 window.refresh = () =>
   frame.contentWindow!.postMessage({ v: 1, event: "refresh", data: {} }, "*");
 
+window.look = async () => {
+  const data = { ...(await window.panel(window.CARD)), canEdit: true };
+  frame.contentWindow!.postMessage({ v: 1, event: "state", data }, "*");
+};
+
 async function answer({ method, params }: Request): Promise<unknown> {
   switch (method) {
+    case "apply":
+      return window.panel(window.CARD, params.ops);
     case "connect":
+      if (window.CARD)
+        return {
+          app: { key: "ctoup_forms_request", name: "Request", version: "1.0.0", permissions: ["state"] },
+          stateId: "s1",
+          me: { userId: "ana", name: "Ana", color: "#336699" },
+          locale: window.LOCALE,
+          theme: { dark: window.IS_DARK, vars: window.VARS },
+          guest: false,
+          surface: "card_panel",
+          full: false,
+          canEdit: true,
+          ...(await window.panel(window.CARD)),
+        };
       return {
         app: { key: "ctoup_forms_page", name: "Forms", version: "1.0.0", permissions: ["state"] },
         stateId: "",

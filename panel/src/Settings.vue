@@ -8,7 +8,8 @@ import type { en } from "./words";
 const { draft, w } = defineProps<{ draft: Draft; w: typeof en }>();
 
 const { about } = draft;
-const { limits } = about;
+const { limits, words: page } = about;
+const STATES = ["received", "handled", "done"] as const;
 const form = computed(() => draft.mine);
 const shut = computed(() => isClosed(form.value, about.counts));
 const files = computed(() => form.value.questions.some((q) => q.kind === "file"));
@@ -81,6 +82,25 @@ function openAgain() {
         >
       </label>
     </fieldset>
+
+    <section v-if="form.destination === 'cards'" aria-labelledby="following">
+      <h2 id="following">{{ w.following }}</h2>
+      <label class="pick">
+        <input v-model="form.follow" type="checkbox" />
+        <span>{{ w.follow }}<small>{{ w.followMore }}</small></span>
+      </label>
+      <template v-if="form.follow">
+        <p class="muted">{{ w.statesMore }}</p>
+        <office-field
+          v-for="s in STATES"
+          :key="s"
+          v-model="form[s]"
+          :label="w.states[s]"
+          :hint="w.usually(page[s])"
+          :max="limits.state"
+        />
+      </template>
+    </section>
 
     <section aria-labelledby="closing">
       <h2 id="closing">{{ w.closing }}</h2>

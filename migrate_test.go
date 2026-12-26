@@ -9,9 +9,10 @@ import (
 )
 
 // A service that already has forms and answers goes on with them, whichever
-// version it is: 2 is the one before files, 3 the one before kept answers.
+// version it is: 2 is the one before files, 3 the one before kept answers, 4 the
+// one before private links.
 func TestADatabaseOfAVersionBefore(t *testing.T) {
-	for _, version := range []int{2, 3} {
+	for _, version := range []int{2, 3, 4} {
 		t.Run(itoa(version), func(t *testing.T) { goesOnFrom(t, version) })
 	}
 }
@@ -41,6 +42,9 @@ func goesOnFrom(t *testing.T, version int) {
 		t.Error(got.Code, got.body)
 	}
 	r.deliver()
+	if n := r.count(`SELECT count(*) FROM {prefix}_links WHERE tell_at IS NULL`); n != 1 {
+		t.Errorf("%d private links: the new answer has one, and those before none", n)
+	}
 	open := dataOf[openForm](t, r.run("ctoup_forms_open", map[string]any{"id": "OLD"}))
 	if open.Counts.Answers != 3 || open.Counts.Waiting != 0 || open.Counts.Files != 0 || open.Form.Title != "An old form" || len(open.Form.Questions) != 1 {
 		t.Errorf("%+v", open)

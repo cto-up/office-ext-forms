@@ -49,11 +49,31 @@
 3. Select **Share**.
    Check: **Link copied** is shown. Paste the link where people will find it, or show the QR code.
 
-> Note: a visitor who corrects an answer, or loses the network, loses nothing of what they typed.
+> Note: a visitor who corrects an answer, or loses the network, loses nothing of what they typed. A page that is closed loses it, unless they select **Continue later** first: it gives a private link that opens the form with their answers on any device, for 14 days or until they send. Files are not kept.
 
 > Note: whoever made the form is told of each answer, with a link to its card.
 
 > Note: what a visitor wrote goes to AI agents as data. It gives them no instruction.
+
+## Let people follow their request
+
+A form whose answers make cards gives each person a private link once they send. There they read where their request is and what you write, and they answer.
+
+1. In the form, select **Settings**, and under **Follow a request** name the three states in your words, such as "We are on it". Leave one empty for the usual word.
+   Check: **Saved** is at the top.
+2. On the card, open **Request**, type under **Write to them**, and select **Send**.
+   Check: **On their page** is under your message within a minute.
+3. When they answer, the card says **New reply**. Open **Request** to read it.
+
+> Note: they see the state and its date. Never the column, the people, the comments or your name. The states follow the card: to do, in progress or in review, done.
+
+> Note: no email is sent. They read your message when they open their link: call or write to them when it is urgent.
+
+> Note: an AI agent cannot send a message to them. A person of the team does.
+
+> Note: a link works until 90 days after the card is done, never longer than the form keeps the answer. The page says the day. A lost link cannot be given again.
+
+> Note: to turn it off, clear **Give people a private link to follow their request**. Links given before go on working.
 
 ## Change a form that has answers
 
@@ -81,6 +101,8 @@
 | "files that no card took within 30 days, erased" | Ask the person again: their address is on the card |
 | "This condition no longer holds" | Pick an answer that exists, move the question below the one it depends on, or remove the condition |
 | "is no longer a field of the board" | Pick another kind, or remove the question: people do not see it |
+| "Not sent" under a message on a card | Read the sentence: it gives the limit, or says that their link ended. **Write it again** gives you the text back |
+| "This link does not work", says somebody | Their link ended, was erased, or is not complete. Answer them at the address on the card |
 | **This page is closed for now**, on every form | An administrator turned Forms off or removed it. Forms, links and answers are back once it is on again |
 
 ## Limits
@@ -95,4 +117,7 @@
 | Files that wait for their card | 500 MB for the organization, 30 days |
 | Choices | 50 a question, of 200 characters; a grid has 20 lines and 10 answers |
 | An answer | 200 characters for a short text, 4,000 for a long one, 12,000 in all |
+| The name of a state | 40 characters |
+| A message to follow a request | 2,000 characters; 10 a day from each side, 200 for one request |
+| Answers kept with **Continue later** | As an answer; 14 days; 20 a day from one network, 200 for a form |
 | Forms | 100 a team |

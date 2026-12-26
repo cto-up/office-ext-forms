@@ -87,6 +87,7 @@ func pageWords(w words, org string) map[string]string {
 		"optional": w.Optional, "send": w.Send, "choose": w.Choose, "untitled": w.Untitled, "email": w.Email, "emailHint": w.EmailHint,
 		"privacy": pageView{W: w, Org: org}.Privacy(), "sent": w.SentTitle, "thanks": w.Thanks,
 		"list": w.ListHint, "number": w.NumberHint, "oneFile": w.OneFile, "manyFiles": w.ManyFiles, "ranking": w.RankingHint, "grid": w.GridHint,
+		"received": w.States[stateReceived], "handled": w.States[stateHandled], "done": w.States[stateDone],
 		"most": w.MostHint, "between": w.Between, "atLeast": w.AtLeast, "atMost": w.AtMost,
 	}
 }
@@ -95,7 +96,7 @@ var limits = map[string]int{
 	"title": maxTitle, "intro": maxIntro, "thanks": maxThanks, "questions": maxQuestions, "form": maxForm,
 	"label": maxLabel, "help": maxHelp, "choices": maxChoices, "choice": maxChoice, "rows": maxRows, "columns": maxColumns, "end": maxEnd, "scale": maxScale,
 	"files": maxFiles, "rules": maxRules, "ruleValue": maxRuleValue, "fileMegabytes": maxFile >> 20,
-	"closing": maxClosing, "contact": maxContact, "maxAnswers": maxAnswers, "address": maxAddress,
+	"closing": maxClosing, "contact": maxContact, "maxAnswers": maxAnswers, "address": maxAddress, "state": maxState,
 }
 
 func (s *service) open(ctx context.Context, in officeext.Installation, run officeext.Run) (string, error) {

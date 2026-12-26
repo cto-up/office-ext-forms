@@ -6,12 +6,12 @@
   "type": "module",
   "scripts": {
     "dev": "office-ext dev",
-    "build": "vite build",
-    "test": "vue-tsc --noEmit && vitest run && vite build && office-ext check --catalog",
-    "test:browser": "vite build && playwright test",
+    "build": "vite build && vite build --mode request",
+    "test": "vue-tsc --noEmit && vitest run && npm run build && office-ext check --catalog",
+    "test:browser": "npm run build && playwright test",
     "check": "office-ext check --catalog",
-    "pack": "vite build && office-ext pack",
-    "submit": "vite build && office-ext submit"
+    "pack": "npm run build && office-ext pack",
+    "submit": "npm run build && office-ext submit"
   },
   "dependencies": {
     "office-app-sdk": "^0.1.0",

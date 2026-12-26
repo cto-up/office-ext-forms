@@ -1,6 +1,6 @@
 # Forms
 
-The extension `com.ctoup.forms` of Office: people without an account answer a public form. Each answer is a card on the board of a team, or only kept to be read, and the page adds them up. A question fills a field of the board, or is one of the form's own, and its answer is then in the description of the card.
+The extension `com.ctoup.forms` of Office: people without an account answer a public form. Each answer is a card on the board of a team, or only kept to be read, and the page adds them up. Whoever asked follows their request by a private link, and the team writes to them from the card (the app `ctoup_forms_request`). A question fills a field of the board, or is one of the form's own, and its answer is then in the description of the card.
 
 To use it: [Make a form](docs/make-a-form.md), then [Read the answers of a form](docs/read-the-answers-of-a-form.md).
 
@@ -39,6 +39,8 @@ On a server: `docker network create extensions`, `docker build -t forms .`, then
 | `DATABASE_URL` | Its own role |
 | `ENCRYPTION_KEY` | 64 hexadecimal digits. Keep it: it also signs the hashes of who sent |
 | `PORT` | 8080 when empty |
+
+> Note: the web server before it must not log the paths under `/public/` (`access_log off` in nginx): a private link is in them. This service logs none.
 
 > Note: a form is given out at `/go/forms/<form>` on the address of the organization, and Office sends the visitor here.
 
@@ -81,6 +83,10 @@ OFFICE_EXT_TEST_DSN='postgres://role:…@127.0.0.1/db' go test -count=1 ./...
 
 | What a closed form says, and whom to ask | 500 and 200 characters (`maxClosing`, `maxContact`) | Refused, kept on the page |
 | The number of answers that closes a form; its closing date | 1 to 10,000; 10 years ahead (`maxAnswers`, `farthestClose`) | Refused, kept on the page |
+| The name of a state of a request | 40 characters (`maxState`) | Refused, kept on the page |
+| A message of a request | 2,000 characters; 10 a day from each side; 200 in all (`maxMessage`, `maxMessagesDay`, `maxMessages`) | Refused beside the text, or on the card, kept |
+| Answers kept for later | The lengths of an answer, 12,000 characters in all (`maxQuoted`), no file; 20 a day from one network and 200 for a form (`maxDraftsNetwork`, `maxDraftsForm`) | Refused, kept on the page |
+| A private link | 14 days for answers kept for later (`draftDays`); for a request, 90 days after it is done (`followDays`), never longer than its answer is kept | The same words for a link that is wrong, ended or erased |
 | A summary; one export | The latest 10,000 answers (`maxSummed`), and 20 MB of text for the export (`maxExport`) | It says how many it has; the next ones are in another file |
 | Answers read at once | 20 (`atOnceRead`); fewer, then shorter, for an AI agent, which gets 16 KB | It says that more follow, or that texts are shortened |
 
@@ -95,7 +101,9 @@ OFFICE_EXT_TEST_DSN='postgres://role:…@127.0.0.1/db' go test -count=1 ./...
 | A form | Somebody deletes it, or the extension's data is erased |
 | What a visitor wrote | 30 days, 1 year or until erased, as its author set; 1 year at first. Sooner when somebody of the team erases it by email address, or deletes the form. The hourly work erases it, never before its card is made |
 | A file | Its card has it, in seconds; 30 days at most (`fileLast`). No address of the service gives it back |
-| An answer that is not sent | Nowhere: it is lost when the page is closed |
+| An answer that is not sent | Nowhere: it is lost when the page is closed, unless its visitor selects **Continue later**: 14 days, or until it is sent or erased |
+| Where a request is, and its messages | Its private link ends, or the answer is erased. The card keeps its own copy |
+| A private link | Never: only the SHA-256 of its token, 128 bits |
 | A hash of the email address and of the network, made with `ENCRYPTION_KEY` | A day |
 | That an answer came, when, and its card | The form is deleted. Erasing answers does not open a form again |
 | How many were refused, by day and reason | The form is deleted |

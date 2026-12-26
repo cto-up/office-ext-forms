@@ -281,7 +281,9 @@ func (r *rig) deliver() {
 	for {
 		n, err := r.x.deliver(context.Background(), r.all)
 		must(r.t, err)
-		if n < atOnce {
+		told, err := r.x.tell(context.Background(), r.all)
+		must(r.t, err)
+		if n < atOnce && told < atOnce {
 			r.look()
 			return
 		}
@@ -332,4 +334,11 @@ func eventually(t *testing.T, what string, ok func() bool) {
 		case <-tick.C:
 		}
 	}
+}
+
+// now is the time of the database, which decides when a link ends.
+func now(r *rig) (at time.Time) {
+	r.t.Helper()
+	must(r.t, r.pg.Pool().QueryRow(context.Background(), `SELECT now()`).Scan(&at))
+	return at
 }

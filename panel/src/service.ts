@@ -66,6 +66,11 @@ export interface Settings {
   /** What a closed form says, and whom to ask. */
   closing: string;
   contact: string;
+  /** Gives who sent a request a private link, with these names of its states. */
+  follow: boolean;
+  received: string;
+  handled: string;
+  done: string;
 }
 export type Keep = "30_days" | "1_year" | "until_erased";
 
@@ -111,6 +116,7 @@ export type Limit =
   | "columns"
   | "end"
   | "scale"
+  | "state"
   | "files"
   | "fileMegabytes"
   | "rules"
@@ -122,6 +128,9 @@ export type Limit =
 
 /** What the public page adds to the author's words. */
 export type PageWord =
+  | "received"
+  | "handled"
+  | "done"
   | "optional"
   | "send"
   | "choose"
@@ -296,5 +305,9 @@ export const blank = (more: Partial<Form> = {}): Form => ({
   keepFor: "1_year",
   closing: "",
   contact: "",
+  follow: true,
+  received: "",
+  handled: "",
+  done: "",
   ...more,
 });

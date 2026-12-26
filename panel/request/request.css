@@ -1,0 +1,61 @@
+main {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+.muted {
+  color: hsl(var(--muted-foreground));
+  font-size: 0.875rem;
+}
+.muted time {
+  margin-left: 0.5rem;
+}
+.wrong {
+  color: hsl(var(--error, var(--destructive)));
+}
+.text {
+  white-space: pre-line;
+}
+ol {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+li {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+  padding: 0.75rem 1rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius, 0.5rem);
+  background: hsl(var(--card));
+}
+.reply {
+  border-left: 4px solid hsl(var(--primary));
+}
+.message {
+  margin-left: 1.5rem;
+  background: hsl(var(--muted));
+}
+form {
+  display: grid;
+  gap: 0.75rem;
+}
+form office-button {
+  justify-self: start;
+}
+form office-field {
+  min-width: 0;
+}

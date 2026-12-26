@@ -57,6 +57,31 @@ input[type=file][data-live]{color:transparent}
 button:hover{filter:brightness(1.1)}
 a{color:var(--act)}
 main>:is(.ask,p:has(a)){margin-top:1.5rem}
+.notice{margin-top:1.25rem;padding:.75rem 1rem;border-left:4px solid var(--act);background:var(--ground)}
+.later{margin-top:1.5rem;padding:.75rem 0;border-top:1px solid var(--faint);background:var(--paper)}
+.later p{font-size:.9375rem}
+.later>button{margin-top:.5rem}
+form[data-typed] .later:not(:has(.link)){position:sticky;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:.75rem}
+form[data-typed] .later:not(:has(.link))>button{flex:none;margin:0}
+html:has(form[data-typed]){scroll-padding-bottom:7rem}
+section{margin-top:2rem}
+.later section{margin-top:.5rem}
+section h2{font-size:1.125rem}
+section:focus,.notice:focus{outline:0}
+.copy{display:flex;gap:.5rem;margin-top:.5rem}
+.copy input{flex:1;min-width:0;margin:0!important}
+.copy button{flex:none}
+ol,.messages{margin:.75rem 0 0;padding:0;list-style:none}
+.states li{position:relative;padding:0 0 1rem 1.75rem;color:var(--soft)}
+.states li:last-child{padding-bottom:0}
+.states li:before{content:"";position:absolute;left:0;top:.3125rem;width:.875rem;height:.875rem;border:2px solid var(--line);border-radius:50%;background:var(--paper);z-index:1}
+.states li:not(:last-child):after{content:"";position:absolute;left:.375rem;top:.75rem;bottom:-.375rem;width:2px;background:var(--faint)}
+.states :is(.on,.past):before{border-color:var(--act);background:var(--act)}
+.states .past:after{background:var(--act)!important}
+.states .on{color:var(--ink);font-weight:700}
+.states small{display:block;font-size:.9375rem;font-weight:400;color:var(--soft)}
+.messages li{margin-top:.75rem;padding:.75rem 1rem;border:1px solid var(--faint);border-radius:.5rem}
+.messages .ours{border-left:4px solid var(--act)}
 .problem{margin-top:1.5rem;padding:1rem;border:2px solid var(--bad);border-radius:.5rem;background:var(--bad-ground);font-weight:600}
 .problem ul{margin:.5rem 0 0;padding-left:1.25rem;font-weight:400}
 .trap{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

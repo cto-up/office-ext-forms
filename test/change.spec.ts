@@ -40,6 +40,8 @@ test("two people who change the settings keep both their changes", () => {
   const mine = { ...copy(base), closesAt: "2027-01-01T10:00:00Z", contact: "Ana" };
   const theirs = { ...copy(base), closesAt: "2026-12-31T10:00:00Z", maxAnswers: 10, keepFor: "30_days" as const };
   expect(diff(base, mine)).toEqual({ closesAt: "2027-01-01T10:00:00Z", contact: "Ana" });
+  const quiet = { ...copy(base), follow: false, handled: "We are on it" };
+  expect(diff(base, quiet)).toEqual({ follow: false, handled: "We are on it" });
   expect(apply(theirs, diff(base, mine))).toMatchObject({ closesAt: "2027-01-01T10:00:00Z", contact: "Ana", maxAnswers: 10, keepFor: "30_days" });
   // A form opened again has no date: that is sent too.
   expect(diff(mine, { ...mine, closesAt: null })).toEqual({ closesAt: null });

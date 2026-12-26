@@ -39,6 +39,9 @@ const (
 	inputTrap  = "website"
 	inputToken = "token"
 	inputField = "q-"
+	// inputLater keeps the answers for later, under the link of inputDraft if any.
+	inputLater = "later"
+	inputDraft = "draft"
 )
 
 // value is what somebody answered to one question.
@@ -167,6 +170,19 @@ func labelOf(all []choice, key string) (string, bool) {
 	return all[i].Label, true
 }
 
+// longest is what somebody may type, in characters.
+func (q ask) longest() int {
+	switch q.as {
+	case askChoices:
+		return maxShort
+	case askNumber:
+		return maxTypedNumber
+	case askPhone:
+		return maxPhone
+	}
+	return q.most
+}
+
 // read is the answer to q: what a field takes, what a person reads, and what is
 // wrong with it. All three are empty when it is left empty.
 func (q ask) read(typed url.Values, w words) (v any, shown, wrong string) {
@@ -185,12 +201,7 @@ func (q ask) read(typed url.Values, w words) (v any, shown, wrong string) {
 	if one == "" {
 		return nil, "", ""
 	}
-	most := q.most
-	if q.as == askNumber {
-		most = maxTypedNumber
-	} else if q.as == askPhone {
-		most = maxPhone
-	}
+	most := q.longest()
 	if n := utf8.RuneCountInString(one); n > most {
 		return nil, "", fmt.Sprintf(w.TooLong, n, most, n-most)
 	}

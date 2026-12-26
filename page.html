@@ -16,22 +16,43 @@
 {{define "body"}}<div class="sheet">
 {{if .Org}}<header class="org">{{with .Logo}}<img src="{{.}}" alt="">{{end}}<span>{{.Org}}</span></header>{{end}}
 <main>
-<h1{{if and .Focus (not .Form)}} tabindex="-1" autofocus{{end}}{{if .Form}} lang="{{.Lang}}"{{end}}>{{.Heading}}</h1>
+<h1{{if .Start}} tabindex="-1" autofocus{{end}}{{if and .Form (not .Request)}} lang="{{.Lang}}"{{end}}>{{.Heading}}</h1>
 {{if .Form}}{{with .Intro}}<p class="lines" lang="{{$.Lang}}">{{.}}</p>{{end}}
+{{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}{{with .Request}}{{template "request" .}}{{end}}
 <div class="problem" role="alert" data-problem{{if .Focus}} tabindex="-1" autofocus{{end}}{{if not .Problem}} hidden{{end}}>{{.Problem}}{{with .WithErrors}}<ul>{{range .}}<li><a href="#{{.First}}">{{.Label}}</a></li>{{end}}</ul>{{end}}</div>
-<form method="post" enctype="multipart/form-data" novalidate data-offline="{{.W.Offline}}" data-over="{{.W.Over}}" data-sending="{{.W.Sending}}" data-not-sent="{{.W.NotSent}}" data-size="{{.Size}}" data-large="{{.W.FileLarge}}" data-megabytes="{{.Megabytes}}" data-unit="{{.W.MB}}" data-many="{{.W.FilesMany}}" data-kind="{{.W.FileKind}}" data-empty="{{.W.FileEmpty}}" data-lang="{{.W.Lang}}" data-remove="{{.W.RemoveFile}}">
+<form method="post" action="{{.Action}}" enctype="multipart/form-data" novalidate data-offline="{{.W.Offline}}" data-over="{{.W.Over}}" data-sending="{{.W.Sending}}" data-not-sent="{{.W.NotSent}}" data-size="{{.Size}}" data-large="{{.W.FileLarge}}" data-megabytes="{{.Megabytes}}" data-unit="{{.W.MB}}" data-many="{{.W.FilesMany}}" data-kind="{{.W.FileKind}}" data-empty="{{.W.FileEmpty}}" data-lang="{{.W.Lang}}" data-remove="{{.W.RemoveFile}}">
 {{range .Questions}}{{template "question" .}}{{end}}
 <div class="trap" aria-hidden="true"><label for="website">{{.W.Trap}}</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
 <input type="hidden" name="token" value="{{.Token}}">
-<button type="submit" data-send>{{.W.Send}}</button>
+<button type="submit" data-send>{{if .Request}}{{.W.SendMessage}}{{else}}{{.W.Send}}{{end}}</button>
 <p class="hint" role="status" data-sent></p>
-</form>
+{{if .Later}}{{template "later" .}}{{end}}</form>
+{{with .Request}}{{if not .Sent}}{{template "link" .Link}}{{end}}{{end}}{{with .Again}}<p><a href="{{.}}">{{$.W.Again}}</a></p>{{end}}
 {{else}}<p class="lines" lang="{{.Lang}}">{{.Text}}</p>
 {{with .Ask}}<p class="ask">{{.}}</p>{{end}}
 {{with .Again}}<p><a href="{{.}}">{{$.W.Again}}</a></p>{{end}}{{end}}
 </main>
 {{if .Form}}<footer>{{.Privacy}}</footer>{{end}}
 </div>{{end}}
+
+{{define "later"}}<div class="later" data-later>
+{{with .Saved}}{{template "link" .}}<input type="hidden" name="draft" value="{{.Token}}"><p class="hint">{{.W.DraftAgain}}</p>{{else}}<p>{{.W.LaterWhy}}</p>{{end}}
+<button type="submit" class="second" name="later" value="1" formnovalidate>{{if .Saved}}{{.W.KeepAgain}}{{else}}{{.W.ContinueLater}}{{end}}</button>
+</div>{{end}}
+
+{{define "link"}}<section class="link" aria-labelledby="private"{{if .Focus}} tabindex="-1" autofocus{{end}}>
+<h2 id="private">{{.W.PrivateLink}}</h2>
+<div class="copy"><input readonly value="{{.Address}}" aria-labelledby="private" aria-describedby="private-about"><button type="button" class="second" data-copy data-copied="{{.W.Copied}}" data-by-hand="{{.W.CopyByHand}}" hidden>{{.W.Copy}}</button></div>
+<p class="hint" role="status"></p>
+<p class="hint" id="private-about">{{.About}}</p>
+</section>{{end}}
+
+{{define "request"}}{{if .Sent}}{{template "link" .Link}}{{end}}
+<section aria-labelledby="where"><h2 id="where">{{.W.Where}}</h2>
+<ol class="states" lang="{{.Lang}}">{{range .States}}<li class="{{if .On}}on{{else if .Past}}past{{end}}"{{if .On}} aria-current="step"{{end}}><span>{{.Name}}</span>{{with .Day}} <small lang="{{$.W.Lang}}">{{.}}</small>{{end}}</li>{{end}}</ol></section>
+{{with .Messages}}<section aria-labelledby="said"><h2 id="said">{{$.W.Messages}}</h2>
+<ul class="messages">{{range .}}<li{{if .Ours}} class="ours"{{end}}><p class="hint"><b>{{.Who}}</b> · {{.Day}}</p><p class="lines">{{.Text}}</p></li>{{end}}</ul></section>{{end}}
+{{if .Answer}}<p class="notice" role="status" tabindex="-1" autofocus>{{.W.MessageSent}}</p>{{end}}{{end}}
 
 {{define "optional"}}{{if not .Required}} <span class="optional"{{template "own" .}}>({{.W.Optional}})</span>{{end}}{{end}}
 

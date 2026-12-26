@@ -23,6 +23,16 @@ type words struct {
 	Thanks, Again, ClosedTitle, Closed                                   string
 	NoMore, AskGiver, AskThem                                            string
 
+	Months                                                           []string
+	LaterWhy, ContinueLater, PrivateLink, Copy, Copied, CopyByHand   string
+	DraftAbout, DraftAgain, KeepAgain, DraftBack, DraftChanged       string
+	DraftFiles                                                       string
+	NothingYet, ByDrafts, GoneTitle, Gone                            string
+	States                                                           map[string]string
+	RequestTitle, Where, Messages, You, Team, WriteTeam, SendMessage string
+	MessageSent, ByMessages, ManyMessages                            string
+	FollowAbout, FollowDone, FollowUntil, FollowLatest               string
+
 	Untitled, RankingHint, GridHint, MostHint, Between, AtLeast, AtMost string
 	Place, PhoneWrong, LinkWrong, TimeWrong, RankingWrong, MissingLine  string
 	AnswerTooLong                                                       string
@@ -66,6 +76,16 @@ func (w words) between(low, high *float64) string {
 		return fmt.Sprintf(w.AtMost, plain(high))
 	}
 	return ""
+}
+
+// day is a date as people write it.
+func (w words) day(at time.Time) string {
+	at = at.UTC()
+	n := strconv.Itoa(at.Day())
+	if w.Lang == "fr" && n == "1" {
+		n = "1er"
+	}
+	return fmt.Sprintf("%s %s %d", n, w.Months[at.Month()-1], at.Year())
 }
 
 // in is a wait as people say it, never shorter than it is.
@@ -122,6 +142,22 @@ var english = words{
 	MissingFile: "Add a file.", PickAgain: "Pick your files again: this browser does not keep them.", RemoveFile: "Remove %s",
 	NoRoom:  "Not sent yet: too many files wait for this team at the moment. Your answers are still here: send them in an hour, or without a file.",
 	Sending: "Sending… Leave this page open.", NotSent: "Not sent: this page did not reach the form. Your answers are still here. Check your connection, then select Send again.",
+	Months:   strings.Fields("January February March April May June July August September October November December"),
+	LaterWhy: "Your answers are lost if this page is closed.", ContinueLater: "Continue later",
+	PrivateLink: "Your private link", Copy: "Copy", Copied: "Copied.", CopyByHand: "Not copied: the link is selected, copy it by hand.",
+	DraftAbout: "It opens this form with your answers, on any device, until %s. Then they are erased, as they are once you send them. Anyone who has the link can read your answers.",
+	DraftAgain: "What you type from now on is not in it yet.", KeepAgain: "Keep my changes too",
+	DraftBack: "Your answers are here again. Nothing is sent yet.", DraftFiles: "Files are not kept: pick them again when you come back.", DraftChanged: "The form changed meanwhile: check it before you send.",
+	NothingYet: "There is nothing to keep yet: answer a question first.",
+	ByDrafts:   "Not kept: this form keeps %d unfinished answers a day here, the limit. Your answers are still on this page: send them, or try again tomorrow.",
+	GoneTitle:  "This link does not work", Gone: "It is not complete, or it ended: what it opened is erased. Ask whoever gave you the form.",
+	States:       map[string]string{stateReceived: "Received", stateHandled: "Being handled", stateDone: "Done"},
+	RequestTitle: "Your request", Where: "Where it is", Messages: "Messages", You: "You", Team: "The team", WriteTeam: "Write to the team", SendMessage: "Send the message",
+	MessageSent:  "Your message is sent. If the team answers, you read it here.",
+	ByMessages:   "Not sent yet: this request has %d messages from you within a day, the limit. Your message is still here: send it %s.",
+	ManyMessages: "Not sent: this request has %d messages, the limit. Send a new request.",
+	FollowAbout:  "Keep it: it is the only way back to this page, where you follow your request and write to the team. No email is sent to you. Anyone who has the link can read this page.",
+	FollowDone:   "It works until %d days after your request is done.", FollowUntil: "It works until %s.", FollowLatest: "It works until %d days after your request is done, and until %s at the latest.",
 }
 
 var french = words{
@@ -164,6 +200,22 @@ var french = words{
 	MissingFile: "Ajoutez un fichier.", PickAgain: "Choisissez à nouveau vos fichiers : ce navigateur ne les garde pas.", RemoveFile: "Retirer %s",
 	NoRoom:  "Pas encore envoyé : trop de fichiers attendent pour cette équipe en ce moment. Vos réponses sont toujours là : envoyez-les dans une heure, ou sans fichier.",
 	Sending: "Envoi… Laissez cette page ouverte.", NotSent: "Pas envoyé : cette page n'a pas pu joindre le formulaire. Vos réponses sont toujours là. Vérifiez votre connexion, puis sélectionnez Envoyer à nouveau.",
+	Months:   strings.Fields("janvier février mars avril mai juin juillet août septembre octobre novembre décembre"),
+	LaterWhy: "Vos réponses sont perdues si cette page est fermée.", ContinueLater: "Continuer plus tard",
+	PrivateLink: "Votre lien privé", Copy: "Copier", Copied: "Copié.", CopyByHand: "Pas copié : le lien est sélectionné, copiez-le à la main.",
+	DraftAbout: "Il ouvre ce formulaire avec vos réponses, sur n'importe quel appareil, jusqu'au %s. Elles sont ensuite effacées, comme elles le sont dès que vous les envoyez. Toute personne qui a le lien peut lire vos réponses.",
+	DraftAgain: "Ce que vous tapez à partir de maintenant n'y est pas encore.", KeepAgain: "Garder aussi mes changements",
+	DraftBack: "Vos réponses sont de retour. Rien n'est encore envoyé.", DraftFiles: "Les fichiers ne sont pas gardés : choisissez-les à nouveau à votre retour.", DraftChanged: "Le formulaire a changé entre-temps : vérifiez-le avant d'envoyer.",
+	NothingYet: "Il n'y a encore rien à garder : répondez d'abord à une question.",
+	ByDrafts:   "Pas gardé : ce formulaire garde ici %d réponses non terminées par jour, la limite. Vos réponses sont toujours sur cette page : envoyez-les, ou réessayez demain.",
+	GoneTitle:  "Ce lien ne fonctionne pas", Gone: "Il n'est pas complet, ou il a pris fin : ce qu'il ouvrait est effacé. Demandez à la personne qui vous a donné le formulaire.",
+	States:       map[string]string{stateReceived: "Reçue", stateHandled: "En cours", stateDone: "Terminée"},
+	RequestTitle: "Votre demande", Where: "Où elle en est", Messages: "Messages", You: "Vous", Team: "L'équipe", WriteTeam: "Écrire à l'équipe", SendMessage: "Envoyer le message",
+	MessageSent:  "Votre message est envoyé. Si l'équipe répond, vous le lirez ici.",
+	ByMessages:   "Pas encore envoyé : cette demande a %d messages de vous en un jour, la limite. Votre message est toujours là : envoyez-le %s.",
+	ManyMessages: "Pas envoyé : cette demande a %d messages, la limite. Envoyez une nouvelle demande.",
+	FollowAbout:  "Gardez-le : c'est le seul moyen de revenir à cette page, où vous suivez votre demande et écrivez à l'équipe. Aucun email ne vous est envoyé. Toute personne qui a le lien peut lire cette page.",
+	FollowDone:   "Il fonctionne jusqu'à %d jours après la fin de votre demande.", FollowUntil: "Il fonctionne jusqu'au %s.", FollowLatest: "Il fonctionne jusqu'à %d jours après la fin de votre demande, et jusqu'au %s au plus tard.",
 }
 
 func wordsIn(lang string) words {

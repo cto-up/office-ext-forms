@@ -99,7 +99,12 @@ func (s *store) erase(ctx context.Context, w which) (n int, cards []string, err 
 			return err
 		}
 		n = len(ids)
-		_, err = tx.Exec(ctx, sql(`DELETE FROM {prefix}_files WHERE answer_id = ANY ($1)`), ids)
+		if _, err = tx.Exec(ctx, sql(`DELETE FROM {prefix}_files WHERE answer_id = ANY ($1)`), ids); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, sql(`DELETE FROM {prefix}_links l USING {prefix}_forms f WHERE f.id = l.form_id AND l.installation_id = $1 AND f.team_id = $2 AND ($3 = '' OR f.id = $3)
+			AND (l.answer_id = ANY ($5) OR EXISTS (SELECT 1 FROM jsonb_each(l.typed) t, jsonb_array_elements_text(t.value) one WHERE lower(one) = lower($4)))`),
+			w.installation, w.team, w.form, w.email, ids)
 		return err
 	})
 	if err != nil {

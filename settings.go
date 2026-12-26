@@ -22,6 +22,8 @@ const (
 const (
 	maxClosing = 500
 	maxContact = 200
+	// maxState is for the name of each state that a request has.
+	maxState = 40
 	// maxAnswers is the most an author may set.
 	maxAnswers = 10_000
 	// farthestClose is how far ahead a form may close.
@@ -38,9 +40,19 @@ type settings struct {
 	// Closing is what a closed form says, and Contact whom to ask.
 	Closing string `json:"closing"`
 	Contact string `json:"contact"`
+	// Follow gives who sent a request a private link, where Received, Handled
+	// and Done are what the author calls its states; empty is ours.
+	Follow   bool   `json:"follow"`
+	Received string `json:"received"`
+	Handled  string `json:"handled"`
+	Done     string `json:"done"`
 }
 
-var usual = settings{Destination: toCards, KeepFor: keepYear}
+var usual = settings{Destination: toCards, KeepFor: keepYear, Follow: true}
+
+// followed says whether an answer gets a private link: without a card, nothing
+// would ever change on it.
+func (s settings) followed() bool { return s.Follow && s.Destination == toCards }
 
 // closed says whether a form with n answers takes no more.
 func (s settings) closed(n int, now time.Time) bool {
@@ -53,12 +65,16 @@ func (f *form) checkSettings(files int) error {
 		return errNotOurs
 	}
 	f.Closing, f.Contact = visible(f.Closing), flat(f.Contact)
+	f.Received, f.Handled, f.Done = flat(f.Received), flat(f.Handled), flat(f.Done)
 	for _, t := range []struct {
 		field, en, fr, text string
 		limit               int
 	}{
 		{"closing", "What a closed form says", "Ce que dit un formulaire fermé", f.Closing, maxClosing},
 		{"contact", "Whom to ask", "À qui demander", f.Contact, maxContact},
+		{"received", "The name of the first state", "Le nom du premier état", f.Received, maxState},
+		{"handled", "The name of the second state", "Le nom du deuxième état", f.Handled, maxState},
+		{"done", "The name of the third state", "Le nom du troisième état", f.Done, maxState},
 	} {
 		if n := utf8.RuneCountInString(t.text); n > t.limit {
 			return tooLong(t.field, t.en, t.fr, n, t.limit)

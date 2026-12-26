@@ -36,15 +36,21 @@ func (s *service) Work(ctx context.Context, all *officeext.Installations) error 
 	var forgot time.Time
 	for {
 		if time.Since(forgot) > forgetEvery {
-			if err := errors.Join(s.db.forgetSenders(ctx), s.db.forgetOldFiles(ctx), s.db.forgetOldAnswers(ctx)); err != nil && ctx.Err() == nil {
+			if err := errors.Join(s.db.forgetSenders(ctx), s.db.forgetOldFiles(ctx), s.db.forgetOldLinks(ctx), s.db.forgetOldAnswers(ctx)); err != nil && ctx.Err() == nil {
 				s.log.Error("what is past its time was not erased", "error", err)
 			} else {
 				forgot = time.Now()
 			}
 		}
-		if n, err := s.deliver(ctx, all); err != nil && ctx.Err() == nil {
+		made, err := s.deliver(ctx, all)
+		if err != nil && ctx.Err() == nil {
 			s.log.Error("the answers were not read", "error", err)
-		} else if n == atOnce {
+		}
+		told, err := s.tell(ctx, all)
+		if err != nil && ctx.Err() == nil {
+			s.log.Error("the requests to tell were not read", "error", err)
+		}
+		if made == atOnce || told == atOnce {
 			continue
 		}
 		select {

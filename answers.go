@@ -76,7 +76,7 @@ func (s *service) readable(ctx context.Context, in officeext.Installation, run o
 		f, err := s.db.form(ctx, in.ID, run.TeamID, id)
 		return f, explained(err)
 	}
-	f, err := s.formAt(ctx, link{in, id})
+	f, err := s.formAt(ctx, link{in: in, id: id})
 	if err != nil {
 		return f, explained(err)
 	}

@@ -4,6 +4,7 @@ globalThis.formPage = (root, { send = overTheWeb, pick } = {}) => {
   let form;
   let had;
   let sending = false;
+  let typed = false;
   const one = (css, from = root) => from.querySelector(css);
   const all = (css, from = form) => [...from.querySelectorAll(css)];
   const put = (sentence, ...values) =>
@@ -91,22 +92,23 @@ globalThis.formPage = (root, { send = overTheWeb, pick } = {}) => {
     follow();
   }
 
-  async function sendIt() {
+  async function sendIt(later) {
     if (sending) return;
     if (!navigator.onLine) return say(form.dataset.offline);
-    const bad = all("input[type=file][aria-invalid]:not(:disabled)").find(
+    const bad = !later && all("input[type=file][aria-invalid]:not(:disabled)").find(
       (e) => e.parentElement.querySelector("[data-over]").textContent
     );
     if (bad) return bad.focus();
     const body = new FormData(form);
+    if (later) body.set(later.name, later.value);
     for (const input of all("input[type=file]")) {
       body.delete(input.name);
-      if (!input.disabled)
+      if (!input.disabled && !later)
         for (const f of files[input.name] ?? [])
           if (f.file) body.append(input.name, f.file, f.name);
           else body.append(input.name, f.id);
     }
-    const button = one("[data-send]");
+    const button = later ?? one("[data-send]");
     const state = one("[data-sent]");
     sending = true;
     button.setAttribute("aria-disabled", "true");
@@ -119,7 +121,7 @@ globalThis.formPage = (root, { send = overTheWeb, pick } = {}) => {
         return say([`${one("h1", page).textContent}.`, ...all("main p", page).map((p) => p.textContent)].join(" "));
       one(".sheet").replaceWith(page);
       if (root === document) document.title = next.title;
-      if (!done) start();
+      if (one("form")) start();
       one("[autofocus]")?.focus();
     } catch (e) {
       say(e.sentence ?? form.dataset.notSent);
@@ -132,7 +134,10 @@ globalThis.formPage = (root, { send = overTheWeb, pick } = {}) => {
 
   function start() {
     form = one("form");
+    form.toggleAttribute("data-typed", typed);
     form.addEventListener("input", ({ target }) => {
+      typed = true;
+      form.dataset.typed = "";
       follow();
       const max = Number(target.dataset.max);
       if (!max) return;
@@ -155,8 +160,18 @@ globalThis.formPage = (root, { send = overTheWeb, pick } = {}) => {
     });
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      void sendIt();
+      void sendIt(e.submitter?.name === "later" ? e.submitter : undefined);
     });
+    for (const b of root.querySelectorAll("[data-copy]")) {
+      b.hidden = false;
+      b.onclick = () => {
+        const box = b.previousElementSibling;
+        box.focus();
+        box.select();
+        const did = document.execCommand("copy");
+        b.parentElement.nextElementSibling.textContent = did ? b.dataset.copied : b.dataset.byHand;
+      };
+    }
     had = new Map(all("[data-rank]").map((s) => [s, s.value]));
     for (const p of all("[data-pick-again]")) p.hidden = true;
     for (const input of all("input[type=file]")) {
@@ -172,10 +187,15 @@ globalThis.formPage = (root, { send = overTheWeb, pick } = {}) => {
   }
 
   start();
-  return { send: sendIt };
+  return { send: () => sendIt() };
 };
 
 async function overTheWeb(body) {
-  const answer = await fetch(location.pathname, { method: "POST", body });
+  const answer = await fetch(document.querySelector("form").action, { method: "POST", body });
+  // The address of what was sent: a reload, or the browser's history, finds it again.
+  if (answer.redirected) {
+    location.replace(answer.url);
+    return new Promise(() => {});
+  }
   return { html: await answer.text(), done: answer.ok };
 }

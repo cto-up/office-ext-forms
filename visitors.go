@@ -42,9 +42,11 @@ const (
 type link struct {
 	in officeext.Installation
 	id string
+	// private is the token of the private link that opened it, if one did.
+	private string
 }
 
-// path is that of the form, on this service's own address.
+// path is on this service's own address.
 func (l link) path() string { return "/public/" + l.in.ID + "/" + l.id }
 
 // ServePublic answers people who are not signed in.
@@ -52,13 +54,17 @@ func (s *service) ServePublic(w http.ResponseWriter, r *http.Request, in officee
 	// The page's script sends the answer from there, and follows it to its thanks.
 	w.Header().Set("Access-Control-Allow-Origin", "null")
 	id, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	l, method := link{in, id}, r.Method
+	l, method := link{in: in, id: id}, r.Method
 	if method == http.MethodHead {
 		method = http.MethodGet
 	}
+	if strings.HasPrefix(id, privateStart) {
+		s.private(w, r, in, id, method+" "+rest)
+		return
+	}
 	switch method + " " + rest {
 	case "GET ":
-		s.show(w, r, l)
+		s.show(w, r, l, private{})
 	case "POST ":
 		s.receive(w, r, l)
 	case "GET sent":
@@ -139,7 +145,7 @@ type opened struct {
 }
 
 func (o opened) drawing() drawing {
-	return drawing{form: o.form, asks: o.form.asks(o.place.fields, o.w), org: o.brand.Name, logo: o.logo, w: o.w}
+	return drawing{form: o.form, asks: o.asks(o.fields, o.w), org: o.Name, logo: o.logo, w: o.w, action: link{in: o.in, id: o.ID}.path(), later: true}
 }
 
 // find answers for itself, and false, when there is no form to show.
@@ -147,50 +153,67 @@ func (s *service) find(w http.ResponseWriter, r *http.Request, l link) (opened, 
 	o := opened{w: spoken(r.Header.Get("Accept-Language"))}
 	var err error
 	if o.form, err = s.formAt(r.Context(), l); err == nil {
-		if o.place, err = s.placeOf(r.Context(), o.form.installation, o.form.team); err == nil && o.place.in.ID != "" {
-			o.brand = s.brandOf(r.Context(), o.place.in)
-			if o.brand.Logo != nil {
+		if o.place, err = s.placeOf(r.Context(), o.installation, o.team); err == nil && o.in.ID != "" {
+			o.brand = s.brandOf(r.Context(), o.in)
+			if o.Logo != nil {
 				o.logo = template.URL(l.path() + "/logo")
 			}
 		}
 	}
 	switch {
-	case errors.Is(err, errNoForm), err == nil && !o.place.open:
-		s.answer(w, r, http.StatusNotFound, closedView(o.w, o.brand.Name, o.logo))
+	case l.private != "" && (errors.Is(err, errNoForm) || err == nil && !o.open):
+		s.gone(w, r)
+		return o, false
+	case errors.Is(err, errNoForm), err == nil && !o.open:
+		s.answer(w, r, http.StatusNotFound, closedView(o.w, o.Name, o.logo))
 		return o, false
 	case err != nil:
 		s.log.Warn("a form was not shown", "office", codeOf(err), "error", err)
-		w.Header().Set("Retry-After", "60")
-		s.answer(w, r, http.StatusServiceUnavailable, messageView(o.w.LaterTitle, o.w.Later, o.brand.Name, o.logo, o.w))
+		s.later(w, r, o)
 		return o, false
 	}
 	return o, true
 }
 
+func (s *service) later(w http.ResponseWriter, r *http.Request, o opened) {
+	w.Header().Set("Retry-After", "60")
+	s.answer(w, r, http.StatusServiceUnavailable, messageView(o.w.LaterTitle, o.w.Later, o.Name, o.logo, o.w))
+}
+
 // closed keeps what was typed on the page: its script says this over the form.
 func (s *service) closed(w http.ResponseWriter, r *http.Request, o opened) {
-	p := messageView(o.w.ClosedTitle, "", o.brand.Name, o.logo, o.w)
+	p := messageView(o.w.ClosedTitle, "", o.Name, o.logo, o.w)
 	p.Lang, p.Text, p.Ask = o.closedSays(o.w)
 	s.answer(w, r, http.StatusGone, p)
 }
 
-func (s *service) show(w http.ResponseWriter, r *http.Request, l link) {
+// show draws the form of l, with the answers of draft if it holds some.
+func (s *service) show(w http.ResponseWriter, r *http.Request, l link, draft private) {
 	if o, ok := s.find(w, r, l); ok {
-		if shut, err := isClosed(r.Context(), s.db.pool, o.form.ID); err != nil {
+		if shut, err := isClosed(r.Context(), s.db.pool, o.ID); err != nil {
 			s.log.Error("the answers of a form were not counted", "error", err)
 		} else if shut {
 			s.closed(w, r, o)
 			return
 		}
 		d := o.drawing()
-		d.token = s.mark(o.form.ID, time.Now())
+		d.token = s.mark(o.ID, time.Now())
+		if d.typed = draft.typed; d.typed != nil {
+			if d.saved = s.savedIn(r, o, l.private); d.saved == nil {
+				s.gone(w, r)
+				return
+			}
+			if d.notice = o.w.DraftBack; draft.version != o.Version {
+				d.notice += " " + o.w.DraftChanged
+			}
+		}
 		s.answer(w, r, http.StatusOK, d.view())
 	}
 }
 
 func (s *service) sent(w http.ResponseWriter, r *http.Request, l link) {
 	if o, ok := s.find(w, r, l); ok {
-		s.answer(w, r, http.StatusOK, sentView(o.form, o.brand.Name, o.logo, l.path(), o.w))
+		s.answer(w, r, http.StatusOK, sentView(o.form, o.Name, o.logo, l.path(), o.w))
 	}
 }
 
@@ -347,39 +370,30 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 	defer func() {
 		s.forgetFiles(r.Context(), slices.DeleteFunc(t.ids(), func(id string) bool { return slices.Contains(joined, id) })...)
 	}()
-	later := func() {
-		w.Header().Set("Retry-After", "60")
-		s.answer(w, r, http.StatusServiceUnavailable, messageView(o.w.LaterTitle, o.w.Later, o.brand.Name, o.logo, o.w))
-	}
 	if err != nil {
-		var tooLarge *http.MaxBytesError
-		switch {
-		case errors.As(err, &tooLarge):
-			says := fmt.Sprintf(o.w.TooLarge, maxSent>>10)
-			if tooLarge.Limit == maxBody {
-				says = fmt.Sprintf(o.w.FilesLarge, maxFiles, o.w.size(maxFile))
-			}
-			s.answer(w, r, http.StatusRequestEntityTooLarge, messageView(o.w.TooLargeTitle, says, o.brand.Name, o.logo, o.w))
-		case errors.Is(err, errBusy):
-			later()
-		default:
-			s.log.Warn("an answer did not arrive whole", "error", err)
-			s.answer(w, r, http.StatusBadRequest, messageView(o.w.LaterTitle, o.w.Later, o.brand.Name, o.logo, o.w))
-		}
+		s.unread(w, r, o, err)
+		return
+	}
+	d.typed, d.saved = t.typed, s.savedIn(r, o, t.typed.Get(inputDraft))
+	if t.typed.Has(inputLater) {
+		s.keepDraft(w, r, o, d)
 		return
 	}
 	t.give(d.asks)
-	d.typed, d.token = t.typed, t.typed.Get(inputToken)
 	status, count := http.StatusUnprocessableEntity, ""
 	if t.noRoom {
 		status, count, d.problem = http.StatusServiceUnavailable, refusedRoom, o.w.NoRoom
-	} else if d.token, d.problem = s.robot(o.form.ID, d.typed, o.w); d.problem != "" {
+	} else if d.token, d.problem = s.robot(o.ID, d.typed, o.w); d.problem != "" {
 		count = refusedRobot
 	} else {
 		var a answer
 		if a, d.wrong, d.problem = readAnswer(d.typed, d.asks, o.w); len(d.wrong) == 0 && d.problem == "" {
+			private := ""
+			if o.followed() {
+				private = s.linkFor(t)
+			}
 			kept, err := s.db.take(r.Context(), o.form, visit{
-				key: s.sign("answer", t.says()), sender: s.sign("sender", strings.ToLower(a.Email)), network: s.sign("network", network(r)), answer: a,
+				link: private, draft: t.typed.Get(inputDraft), key: s.sign("answer", t.says()), sender: s.sign("sender", strings.ToLower(a.Email)), network: s.sign("network", network(r)), answer: a,
 			})
 			var over overError
 			switch {
@@ -388,8 +402,11 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 					joined = a.files
 				}
 				s.work()
-				if kept && o.form.Destination == toAnswers {
-					s.tellPage(r.Context(), o.place.in, o.form.team)
+				if kept && o.Destination == toAnswers {
+					s.tellPage(r.Context(), o.in, o.team)
+				}
+				if private != "" {
+					l.id = private
 				}
 				http.Redirect(w, r, l.path()+"/sent", http.StatusSeeOther)
 				return
@@ -401,7 +418,7 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 				return
 			case !errors.As(err, &over):
 				s.log.Error("an answer was not kept", "error", err)
-				later()
+				s.later(w, r, o)
 				return
 			}
 			status, count = http.StatusTooManyRequests, over.reason
@@ -418,10 +435,28 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 	s.answer(w, r, status, d.view())
 }
 
+// unread answers for what did not arrive.
+func (s *service) unread(w http.ResponseWriter, r *http.Request, o opened, err error) {
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		says := fmt.Sprintf(o.w.TooLarge, maxSent>>10)
+		if tooLarge.Limit == maxBody {
+			says = fmt.Sprintf(o.w.FilesLarge, maxFiles, o.w.size(maxFile))
+		}
+		s.answer(w, r, http.StatusRequestEntityTooLarge, messageView(o.w.TooLargeTitle, says, o.Name, o.logo, o.w))
+	case errors.Is(err, errBusy):
+		s.later(w, r, o)
+	default:
+		s.log.Warn("an answer did not arrive whole", "error", err)
+		s.answer(w, r, http.StatusBadRequest, messageView(o.w.LaterTitle, o.w.Later, o.Name, o.logo, o.w))
+	}
+}
+
 // mark is in each form that is shown: it says when, and nobody else can write one.
 func (s *service) mark(form string, at time.Time) string {
 	begun := strconv.FormatInt(at.UnixMilli(), 36)
-	nonce := rand.Text()[:16]
+	nonce := rand.Text()
 	return begun + "." + nonce + "." + s.sign("mark", form, begun, nonce)
 }
 

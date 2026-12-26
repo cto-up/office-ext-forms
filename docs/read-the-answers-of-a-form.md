@@ -55,6 +55,8 @@
    Check: **No answer from** that address.
 3. If cards still have their words, open each one from there and delete it.
 
+> Note: their private links stop working at once, with the messages and the unfinished answers they opened. Messages on a card stay until you delete the card.
+
 > Note: erasing covers this team. Another team that uses Forms does it on its own page.
 
 ## When something is not right

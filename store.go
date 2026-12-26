@@ -98,6 +98,43 @@ var migrations = []string{
 	CREATE INDEX {prefix}_answers_form ON {prefix}_answers (form_id, id);
 	CREATE INDEX {prefix}_answers_email ON {prefix}_answers (installation_id, lower(said->>'email')) WHERE said IS NOT NULL;
 	CREATE INDEX {prefix}_answers_kept ON {prefix}_answers (sent_at) WHERE said IS NOT NULL;`,
+	// A private link opens what somebody typed and did not send, or the answer
+	// they sent. tell_at is when its card is to hear of it.
+	`ALTER TABLE {prefix}_forms
+		ADD COLUMN follow boolean NOT NULL DEFAULT true,
+		ADD COLUMN received text NOT NULL DEFAULT '',
+		ADD COLUMN handled text NOT NULL DEFAULT '',
+		ADD COLUMN done text NOT NULL DEFAULT '';
+	CREATE TABLE {prefix}_links (
+		id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		hash text NOT NULL UNIQUE,
+		installation_id uuid NOT NULL REFERENCES {prefix}_installations (id) ON DELETE CASCADE,
+		form_id text NOT NULL REFERENCES {prefix}_forms (id) ON DELETE CASCADE,
+		answer_id bigint REFERENCES {prefix}_answers (id) ON DELETE CASCADE,
+		typed jsonb,
+		version integer NOT NULL DEFAULT 0,
+		network text NOT NULL DEFAULT '',
+		saved_at timestamptz NOT NULL DEFAULT now(),
+		state text NOT NULL DEFAULT 'received',
+		handled_at timestamptz,
+		done_at timestamptz,
+		tell_at timestamptz,
+		attempts integer NOT NULL DEFAULT 0
+	);
+	CREATE INDEX {prefix}_links_form ON {prefix}_links (form_id, saved_at);
+	CREATE INDEX {prefix}_links_answer ON {prefix}_links (answer_id);
+	CREATE INDEX {prefix}_links_tell ON {prefix}_links (tell_at) WHERE tell_at IS NOT NULL;
+	CREATE INDEX {prefix}_answers_card ON {prefix}_answers (installation_id, card_id) WHERE card_id <> '';
+	CREATE TABLE {prefix}_messages (
+		id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+		link_id bigint NOT NULL REFERENCES {prefix}_links (id) ON DELETE CASCADE,
+		element text NOT NULL,
+		ours boolean NOT NULL,
+		text text NOT NULL,
+		told boolean NOT NULL,
+		at timestamptz NOT NULL DEFAULT now(),
+		UNIQUE (link_id, element)
+	);`,
 }
 
 const (
@@ -138,12 +175,12 @@ var (
 )
 
 const formColumns = `f.id, f.installation_id::text, f.team_id, f.author_id, f.lang, f.title, f.intro, f.thanks, f.questions, f.version,
-	f.destination, f.closes_at, f.max_answers, f.keep_for, f.closing, f.contact`
+	f.destination, f.closes_at, f.max_answers, f.keep_for, f.closing, f.contact, f.follow, f.received, f.handled, f.done`
 
 func scanForm(row pgx.Row, more ...any) (form, error) {
 	var f form
 	err := row.Scan(append([]any{&f.ID, &f.installation, &f.team, &f.author, &f.lang, &f.Title, &f.Intro, &f.Thanks, &f.Questions, &f.Version,
-		&f.Destination, &f.ClosesAt, &f.MaxAnswers, &f.KeepFor, &f.Closing, &f.Contact}, more...)...)
+		&f.Destination, &f.ClosesAt, &f.MaxAnswers, &f.KeepFor, &f.Closing, &f.Contact, &f.Follow, &f.Received, &f.Handled, &f.Done}, more...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return f, errNoForm
 	}
@@ -181,14 +218,14 @@ func (s *store) save(ctx context.Context, empty form, id string, change func(was
 			return err
 		}
 		if id == "" {
-			f, err = scanForm(tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_forms AS f (id, installation_id, team_id, author_id, lang, title, intro, thanks, questions, destination, closes_at, max_answers, keep_for, closing, contact)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING `+formColumns), rand.Text(), f.installation, f.team, f.author, f.lang, f.Title, f.Intro, f.Thanks, questions,
-				f.Destination, f.ClosesAt, f.MaxAnswers, f.KeepFor, f.Closing, f.Contact))
+			f, err = scanForm(tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_forms AS f (id, installation_id, team_id, author_id, lang, title, intro, thanks, questions, destination, closes_at, max_answers, keep_for, closing, contact, follow, received, handled, done)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING `+formColumns), rand.Text(), f.installation, f.team, f.author, f.lang, f.Title, f.Intro, f.Thanks, questions,
+				f.Destination, f.ClosesAt, f.MaxAnswers, f.KeepFor, f.Closing, f.Contact, f.Follow, f.Received, f.Handled, f.Done))
 			return err
 		}
 		f, err = scanForm(tx.QueryRow(ctx, sql(`UPDATE {prefix}_forms f SET title = $2, intro = $3, thanks = $4, questions = $5, version = version + 1, updated_at = now(),
-			destination = $6, closes_at = $7, max_answers = $8, keep_for = $9, closing = $10, contact = $11
-			WHERE id = $1 RETURNING `+formColumns), id, f.Title, f.Intro, f.Thanks, questions, f.Destination, f.ClosesAt, f.MaxAnswers, f.KeepFor, f.Closing, f.Contact))
+			destination = $6, closes_at = $7, max_answers = $8, keep_for = $9, closing = $10, contact = $11, follow = $12, received = $13, handled = $14, done = $15
+			WHERE id = $1 RETURNING `+formColumns), id, f.Title, f.Intro, f.Thanks, questions, f.Destination, f.ClosesAt, f.MaxAnswers, f.KeepFor, f.Closing, f.Contact, f.Follow, f.Received, f.Handled, f.Done))
 		return err
 	})
 	return f, err
@@ -323,6 +360,8 @@ func (e overError) Error() string { return "over the ceiling " + e.reason }
 type visit struct {
 	key, sender, network string
 	answer               answer
+	// link is the private one to give, if any, and draft the one it was typed under.
+	link, draft string
 }
 
 // take keeps an answer, or says which ceiling it is over. kept is false for one
@@ -368,6 +407,14 @@ func (s *store) take(ctx context.Context, f form, v visit) (kept bool, err error
 			return fmt.Errorf("keep an answer: %w", err)
 		}
 		kept = true
+		if v.link != "" {
+			if err := follow(ctx, tx, f, row, v.link); err != nil {
+				return fmt.Errorf("give a private link: %w", err)
+			}
+		}
+		if err := dropDraft(ctx, tx, f, v.draft); err != nil {
+			return fmt.Errorf("erase a draft: %w", err)
+		}
 		return ownFiles(ctx, tx, row, v.answer.files)
 	})
 	return kept && err == nil, err

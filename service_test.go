@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -37,7 +38,7 @@ func TestAnAnswerBecomesACard(t *testing.T) {
 	}
 
 	sent := r.send(f.Form.ID, leaTyped)
-	if sent.Code != http.StatusSeeOther || sent.Header().Get("Location") != "/public/"+r.in.ID+"/"+f.Form.ID+"/sent" {
+	if sent.Code != http.StatusSeeOther || !regexp.MustCompile(`^/public/`+r.in.ID+`/p-[0-9a-f]{32}/sent$`).MatchString(sent.Header().Get("Location")) {
 		t.Fatal(sent.Code, sent.body)
 	}
 	has(t, "the page after", r.visit("GET", strings.TrimPrefix(sent.Header().Get("Location"), "/public/"+r.in.ID), nil).body, "Your answers are sent", "We call you on Monday.")

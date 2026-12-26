@@ -5,9 +5,9 @@ import { defineConfig } from "vitest/config";
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
-// One HTML file: Office's frame loads nothing from an address.
+// One HTML file for each app: Office's frame loads nothing from an address.
 export default defineConfig(({ mode }) => ({
-  root: mode === "test" ? at(".") : at("panel"),
+  root: at(mode === "test" ? "." : mode === "request" ? "panel/request" : "panel"),
   base: "./",
   plugins: [
     vue({
@@ -18,7 +18,7 @@ export default defineConfig(({ mode }) => ({
     ...(mode === "test" ? [] : [viteSingleFile({ removeViteModuleLoader: true })]),
   ],
   build: {
-    outDir: at("apps/ctoup_forms_page"),
+    outDir: at(mode === "request" ? "apps/ctoup_forms_request" : "apps/ctoup_forms_page"),
     // manifest.json is there too.
     emptyOutDir: false,
     assetsInlineLimit: 100_000_000,

@@ -69,6 +69,37 @@ func TestForTheBrowser(t *testing.T) {
 		_ = json.NewDecoder(req.Body).Decode(&fields)
 		r.board.Store(&fields)
 	})
+	var statuses sync.Map
+	r.office.Answer("office_get_item", func(args json.RawMessage) (any, error) {
+		var a struct{ ID string }
+		_ = json.Unmarshal(args, &a)
+		status, _ := statuses.Load(a.ID)
+		return map[string]any{"id": a.ID, "status": status}, nil
+	})
+	mux.HandleFunc("POST /move", func(_ http.ResponseWriter, req *http.Request) {
+		var a struct{ Card, Status string }
+		_ = json.NewDecoder(req.Body).Decode(&a)
+		statuses.Store(a.Card, a.Status)
+		r.in.Event("item.moved", map[string]any{"id": a.Card, "teamId": team})
+	})
+	mux.HandleFunc("POST /panel", func(w http.ResponseWriter, req *http.Request) {
+		var a struct {
+			Person, Card string
+			Ops          []officeext.Op
+		}
+		_ = json.NewDecoder(req.Body).Decode(&a)
+		if len(a.Ops) > 0 {
+			for _, c := range r.office.Cards() {
+				if c.ID == a.Card {
+					c.Panel(requestApp).Write(officeexttest.Person(a.Person), a.Ops...)
+				}
+			}
+			r.in.Event("app.changed", map[string]any{"id": a.Card, "app": requestApp})
+		}
+		list, _ := r.all.List(req.Context())
+		state, _ := list[0].Office.State(req.Context(), a.Card, requestApp)
+		_ = json.NewEncoder(w).Encode(state)
+	})
 	mux.HandleFunc("GET /cards", func(w http.ResponseWriter, _ *http.Request) {
 		out := []map[string]any{}
 		for _, c := range r.office.Cards() {
