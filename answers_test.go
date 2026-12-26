@@ -317,6 +317,25 @@ func TestSettingsHaveLimits(t *testing.T) {
 	}
 }
 
+func TestATimeToKeepGoesOnAfterARemoval(t *testing.T) {
+	r := newRig(t)
+	id := r.survey(map[string]any{"keepFor": keepMonth}, question{ID: "say", Kind: askShort, Label: "Say"})
+	r.sent(id, lea, nil)
+	r.deliver()
+	r.in.Remove()
+	kept := func(days int) int {
+		r.exec(`UPDATE {prefix}_answers SET sent_at = now() - make_interval(days => $1) + interval '1 minute'`, days)
+		must(t, r.x.db.forgetOldAnswers(context.Background()))
+		return r.count(`SELECT count(*) FROM {prefix}_answers WHERE form_id = $1 AND said IS NOT NULL`, id)
+	}
+	if n := kept(30); n != 1 {
+		t.Error("the removal erased it:", n)
+	}
+	if n := kept(31); n != 0 {
+		t.Error("kept past its 30 days:", n)
+	}
+}
+
 func TestAnswersAreErased(t *testing.T) {
 	r := newRig(t)
 	say := question{ID: "say", Kind: askShort, Label: "Say"}
