@@ -22,7 +22,6 @@ export default defineConfig(({ mode }) => ({
   ],
   build: {
     outDir: at(`apps/${MODES[mode] ?? "ctoup_forms_page"}`),
-    // manifest.json is there too.
     emptyOutDir: false,
     assetsInlineLimit: 100_000_000,
     cssCodeSplit: false,

@@ -1,5 +1,5 @@
-github.com/cto-up/office-ext-go v0.2.2-0.20261226012311-d0c16ebda87b h1:NruKYXdjPFQOjbfg0bM3DyovQ4fYTNcb+aISrIChOBY=
-github.com/cto-up/office-ext-go v0.2.2-0.20261226012311-d0c16ebda87b/go.mod h1:EUgx806jxmbt4/okssMWkof01DLr4E48YWVtvVnyjbk=
+github.com/cto-up/office-ext-go v0.2.3 h1:49BNrm8aF8gN3qsSAhIpWPLK5csCeSuwvRIKbip6+Fc=
+github.com/cto-up/office-ext-go v0.2.3/go.mod h1:EUgx806jxmbt4/okssMWkof01DLr4E48YWVtvVnyjbk=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=

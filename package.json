@@ -1,6 +1,6 @@
 {
   "name": "office-ext-forms",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -8,13 +8,13 @@
     "dev": "office-ext dev",
     "build": "vite build && vite build --mode request && vite build --mode meeting",
     "test": "vue-tsc --noEmit && vitest run && npm run build && office-ext check --catalog",
-    "test:browser": "npm run build && playwright test",
+    "test:browser": "npm run build && playwright test --project=chromium && playwright test --project=webkit",
     "check": "office-ext check --catalog",
     "pack": "npm run build && office-ext pack",
     "submit": "npm run build && office-ext submit"
   },
   "dependencies": {
-    "office-app-sdk": "^0.1.0",
+    "office-app-sdk": "^0.1.2",
     "uqr": "^0.1.3",
     "vue": "^3.5.13"
   },
@@ -26,7 +26,7 @@
     "axe-core": "^4.10.0",
     "esbuild": "^0.25.0",
     "happy-dom": "^20.0.0",
-    "office-ext": "^0.1.1",
+    "office-ext": "^0.1.2",
     "typescript": "~5.7.3",
     "vite": "^6.4.6",
     "vite-plugin-singlefile": "^2.3.4",
