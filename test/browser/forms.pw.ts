@@ -37,64 +37,68 @@ async function everyKind(page: Page, fr = false) {
 const labels = (app: FrameLocator) =>
   app.getByRole("textbox", { name: "Question", exact: true }).evaluateAll((all) => all.map((e) => (e as HTMLTextAreaElement).value));
 
-test("a form made in Office is tried, shared, and answered: a card each time", async ({
-  page,
-  context,
-}) => {
-  const before = (await cards(page)).length;
-  const app = await openForms(page);
-  await app.getByRole("button", { name: "New form" }).click();
-  await app.getByLabel("Type your first question").fill("What do you need?");
-  await page.keyboard.press("Enter");
-  const title = app.getByRole("textbox", { name: "Title", exact: true });
-  await expect(title).toBeFocused();
-  await page.keyboard.type("Ask for a garden");
+for (const [width, dark] of [[1280, false], [1280, true], [390, false], [390, true]] as const)
+  test(`a form made in Office is tried, shared, and answered: a card each time, at ${width} px${dark ? ", dark" : ""}`, async ({
+    page,
+    context,
+  }) => {
+    const before = (await cards(page)).length;
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
+    const app = await openForms(page, { dark });
+    await app.getByRole("button", { name: "New form" }).click();
+    await app.getByLabel("Type your first question").fill("What do you need?");
+    await page.keyboard.press("Enter");
+    const title = app.getByRole("textbox", { name: "Title", exact: true });
+    await expect(title).toBeFocused();
+    await page.keyboard.type("Ask for a garden");
 
-  await app.getByRole("textbox", { name: "Question" }).click();
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("What is your email?");
-  await expect(app.getByRole("combobox", { name: /Kind of answer/ })).toHaveValue("email");
-  await expect(app.getByRole("checkbox", { name: "You answer them at this address" })).toBeChecked();
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("How big is it?");
-  await app.getByRole("combobox", { name: "Kind of answer", exact: true }).selectOption({ label: "Short text" });
+    await app.getByRole("textbox", { name: "Question" }).click();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("What is your email?");
+    await expect(app.getByRole("combobox", { name: /Kind of answer/ })).toHaveValue("email");
+    await expect(app.getByRole("checkbox", { name: "You answer them at this address" })).toBeChecked();
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("How big is it?");
+    await app.getByRole("combobox", { name: "Kind of answer", exact: true }).selectOption({ label: "Short text" });
 
-  await app.getByRole("button", { name: "Try it" }).click();
-  await expect(app.getByRole("textbox", { name: /What do you need/ })).toBeFocused();
-  await app.getByRole("textbox", { name: /What do you need/ }).fill("Three trees");
-  await app.getByRole("button", { name: "Send" }).click();
-  await expect(app.getByText("Type your email address, so that")).toBeVisible();
-  const address = app.locator('input[type="email"]');
-  await expect(address).toBeFocused();
-  await expect(app.getByRole("textbox", { name: /What do you need/ })).toHaveValue("Three trees");
-  const mine = email();
-  await address.fill(mine);
-  await page.keyboard.press("Enter");
-  await expect(app.getByText(`Test: Ask for a garden: ${mine}`)).toBeVisible();
-  await expect(app.getByRole("heading", { name: "Your answers are sent" })).toBeVisible();
-  expect(await cards(page)).toHaveLength(before + 1);
-  await app.getByRole("button", { name: "Delete it" }).click();
-  await expect(app.getByText("Test card deleted")).toBeVisible();
-  expect(await cards(page)).toHaveLength(before);
+    await app.getByRole("button", { name: "Try it" }).click();
+    await expect(app.getByRole("textbox", { name: /What do you need/ })).toBeFocused();
+    await app.getByRole("textbox", { name: /What do you need/ }).fill("Three trees");
+    await app.getByRole("button", { name: "Send" }).click();
+    await expect(app.getByText("Type your email address, so that")).toBeVisible();
+    const address = app.locator('input[type="email"]');
+    await expect(address).toBeFocused();
+    await expect(app.getByRole("textbox", { name: /What do you need/ })).toHaveValue("Three trees");
+    const mine = email();
+    await address.fill(mine);
+    await page.keyboard.press("Enter");
+    await expect(app.getByText(`Test: Ask for a garden: ${mine}`)).toBeVisible();
+    await expect(app.getByRole("heading", { name: "Your answers are sent" })).toBeVisible();
+    expect(await cards(page)).toHaveLength(before + 1);
+    await app.getByRole("button", { name: "Delete it" }).click();
+    await expect(app.getByText("Test card deleted")).toBeVisible();
+    expect(await cards(page)).toHaveLength(before);
 
-  await app.getByRole("button", { name: "Share" }).click();
-  await expect(app.getByText("Link copied")).toBeVisible();
-  await expect(app.getByRole("img", { name: "QR code of the link" })).toBeVisible();
-  const link = await app.getByLabel("Link to the form").inputValue();
+    await app.getByRole("button", { name: "Share" }).click();
+    await expect(app.getByText("Link copied")).toBeVisible();
+    await expect(app.getByRole("img", { name: "QR code of the link" })).toBeVisible();
+    const link = await app.getByLabel("Link to the form").inputValue();
 
-  const visitor = await context.newPage();
-  await visitor.setViewportSize(PHONE);
-  await visitor.goto(here(link));
-  await expect(visitor).toHaveTitle("Ask for a garden – Test");
-  await visitor.getByLabel(/What do you need/).fill("A bench");
-  const theirs = email();
-  await visitor.getByLabel(/What is your email/).fill(theirs);
-  await visitor.getByRole("button", { name: "Send" }).click();
-  await expect(visitor.getByRole("heading", { name: "Your answers are sent" })).toBeFocused();
-  await expect
-    .poll(async () => (await cards(page)).find((c) => c.from === theirs))
-    .toMatchObject({ title: `Ask for a garden: ${theirs}`, text: expect.stringContaining("A bench") });
-});
+    const visitor = await context.newPage();
+    await visitor.setViewportSize(PHONE);
+    await visitor.emulateMedia({ colorScheme: dark ? "dark" : "light" });
+    await visitor.goto(here(link));
+    await expect(visitor).toHaveTitle("Ask for a garden – Test");
+    await visitor.getByLabel(/What do you need/).fill("A bench");
+    const theirs = email();
+    await visitor.getByLabel(/What is your email/).fill(theirs);
+    await visitor.getByRole("button", { name: "Send" }).click();
+    await expect(visitor.getByRole("heading", { name: "Your answers are sent" })).toBeFocused();
+    await expect
+      .poll(async () => (await cards(page)).find((c) => c.from === theirs))
+      .toMatchObject({ title: `Ask for a garden: ${theirs}`, text: expect.stringContaining("A bench") });
+  });
 
 const three = (page: Page) =>
   madeWith(page, "Order", ["One", "Two", "Three"].map((label) => ({ id: label.toLowerCase(), kind: "short", label })));
