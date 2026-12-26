@@ -95,7 +95,7 @@ test("a form is closed with its author's words, and what was typed stays", async
 
   const app = await openForms(page, { path: form.id });
   await app.getByRole("button", { name: "Settings", exact: true }).click();
-  expect(await page.evaluate(() => window.paths.at(-1))).toBe(`${form.id}/settings`);
+  await expect.poll(() => page.evaluate(() => window.paths.at(-1))).toBe(`${form.id}/settings`);
   await app.getByLabel("What a closed form says").fill("The visits are over.\nSee you in spring.");
   await app.getByLabel("Whom to ask").fill("Ana, 01 23 45");
   await app.getByRole("button", { name: "Close it now" }).click();
@@ -125,8 +125,9 @@ test("a form is closed with its author's words, and what was typed stays", async
 });
 
 test("a person's answers are found, erased, and a form says what goes with it", async ({ page }) => {
-  const { form, address } = await survey(page, false, { destination: "answers" });
   const mine = email();
+  const title = `Visit of ${mine}`;
+  const { form, address } = await survey(page, false, { destination: "answers", title });
   await answer(page, address, mine);
   await answer(page, address, mine, { say: "Again" });
   await answer(page, address, email());
@@ -143,7 +144,7 @@ test("a person's answers are found, erased, and a form says what goes with it", 
   await expect(app.getByRole("heading", { name: /^No answer from/ })).toBeFocused();
 
   await app.getByRole("button", { name: "All forms" }).click();
-  await app.getByRole("option", { name: /How was the visit/ }).first().click();
+  await app.getByRole("option", { name: title }).click();
   await app.getByRole("button", { name: "Settings", exact: true }).click();
   const keep = app.getByLabel("Forms keeps each answer for");
   await keep.selectOption({ label: "30 days" });
