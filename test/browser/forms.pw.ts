@@ -272,6 +272,29 @@ test("the public page works with a keyboard, says what to correct beside the que
   await expect(page.getByLabel("Your email address")).toBeFocused();
 });
 
+test("the page to answer weighs under 100 KB, and is usable in 2 seconds on slow 4G", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium can play a slow network");
+  const { address } = await everyKind(page);
+  const net = await page.context().newCDPSession(page);
+  await net.send("Network.enable");
+  await net.send("Network.setCacheDisabled", { cacheDisabled: true });
+  // What Chrome's own tools call "Slow 4G", and a processor four times slower.
+  await net.send("Network.emulateNetworkConditions", {
+    offline: false, latency: 562.5, downloadThroughput: 180_000, uploadThroughput: 84_375,
+  });
+  await net.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  let bytes = 0;
+  net.on("Network.loadingFinished", (e) => (bytes += e.encodedDataLength));
+  const began = Date.now();
+  await page.goto(address, { waitUntil: "commit" });
+  await page.getByRole("button", { name: "Send" }).click({ trial: true });
+  const took = Date.now() - began;
+  await page.waitForLoadState("load");
+  console.info(`the page to answer: ${Math.round(bytes / 1000)} KB, usable in ${took} ms`);
+  expect(bytes).toBeLessThan(100_000);
+  if (!process.env.CI) expect(took).toBeLessThan(2000);
+});
+
 test("offline, nothing is sent and nothing is lost", async ({ page, context }) => {
   const { address } = await made(page, "Plan a visit", ["need"]);
   await page.goto(address);
