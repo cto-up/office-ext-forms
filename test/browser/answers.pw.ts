@@ -76,7 +76,7 @@ test("the answers are read at a glance, one by one, and leave in a file", async 
   await page.keyboard.press("Enter");
   await expect(row.getByText("Your mark")).toBeVisible();
   await row.getByRole("button", { name: "Open the card" }).click();
-  expect(await page.evaluate(() => window.links.at(-1))).toContain("/i/");
+  await expect.poll(() => page.evaluate(() => window.links.at(-1))).toContain("/i/");
 
   for (const [kind, end] of [["Excel", "xlsx"], ["CSV", "csv"]]) {
     await app.getByRole("button", { name: "Export" }).click();
