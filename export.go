@@ -30,13 +30,14 @@ type cell struct {
 	date   *time.Time
 }
 
-var exportWords = map[string]struct{ sent, email, card, name string }{
-	"en": {"Sent (UTC)", "Email", "Card", "Answers"},
-	"fr": {"Envoyé (UTC)", "Email", "Carte", "Réponses"},
+var exportWords = map[string]struct{ sent, email, card, name, who string }{
+	"en": {"Sent (UTC)", "Email", "Card", "Answers", "Name"},
+	"fr": {"Envoyé (UTC)", "Email", "Carte", "Réponses", "Nom"},
 }
 
-// table has one line an answer, and one column a question.
-func table(in officeext.Installation, asks []ask, all []said, lang string) [][]cell {
+// table has one line an answer, and one column a question. That of an anonymous
+// form has nothing else.
+func table(in officeext.Installation, f form, asks []ask, all []said, lang string) [][]cell {
 	w := exportWords[lang]
 	var columns []choice
 	for _, q := range asks {
@@ -50,21 +51,36 @@ func table(in officeext.Installation, asks []ask, all []said, lang string) [][]c
 		}
 	}
 	head := []cell{{text: w.sent}, {text: w.email}}
+	named := slices.ContainsFunc(all, func(x said) bool { return x.answer.Name != "" })
+	if named {
+		head = append(head, cell{text: w.who})
+	}
+	if f.Anonymous {
+		head = nil
+	}
+	first := len(head)
 	for _, c := range columns {
 		head = append(head, cell{text: c.Label})
 	}
-	head = append(head, cell{text: w.card})
+	if !f.Anonymous {
+		head = append(head, cell{text: w.card})
+	}
 	out := [][]cell{head}
 	for _, x := range all {
 		at := x.at.UTC()
 		row := make([]cell, len(head))
-		row[0], row[1] = cell{date: &at}, cell{text: x.answer.Email}
+		if !f.Anonymous {
+			row[0], row[1] = cell{date: &at}, cell{text: x.answer.Email}
+		}
+		if named {
+			row[2] = cell{text: x.answer.Name}
+		}
 		for _, v := range x.answer.Values {
 			one := cell{text: v.Shown, number: v.Number}
 			if v.Picks != nil {
 				one.text = strings.ReplaceAll(v.Shown, "\n", "; ")
 			}
-			row[2+slices.IndexFunc(columns, func(c choice) bool { return c.Key == v.ID })] = one
+			row[first+slices.IndexFunc(columns, func(c choice) bool { return c.Key == v.ID })] = one
 		}
 		if x.card != "" {
 			row[len(row)-1] = cell{text: cardURL(in, x.card)}
@@ -195,7 +211,14 @@ func (s *service) export(ctx context.Context, in officeext.Installation, run off
 	}
 	var all []said
 	weight, next := 0, ""
-	if err := s.db.said(ctx, which{installation: in.ID, team: f.team, form: f.ID, before: before, most: maxSummed + 1}, func(x said) bool {
+	w, _, err := s.db.which(ctx, f, which{installation: in.ID, team: f.team, form: f.ID, before: before, most: maxSummed + 1})
+	if err != nil {
+		return "", err
+	}
+	if w.none {
+		return "", tooFew(f)
+	}
+	if err := s.db.said(ctx, w, func(x said) bool {
 		for _, v := range x.answer.Values {
 			weight += len(v.Shown)
 		}
@@ -213,7 +236,7 @@ func (s *service) export(ctx context.Context, in officeext.Installation, run off
 	}
 	lang := wordsIn(run.Locale).Lang
 	p, _ := s.placeOf(ctx, f.installation, f.team)
-	rows := table(in, f.asks(p.fields, wordsIn(f.lang)), all, lang)
+	rows := table(in, f, f.asks(p.fields, wordsIn(f.lang)), all, lang)
 	write := asXLSX
 	if a.Format == "csv" {
 		write = func(rows [][]cell) ([]byte, error) { return asCSV(rows, lang) }

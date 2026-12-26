@@ -19,6 +19,7 @@ const (
 	page         = "forms"
 	fieldFrom    = "ctoup_forms_from"
 	fieldMessage = "ctoup_forms_message"
+	fieldPerson  = "ctoup_forms_asked_by"
 )
 
 // service is the extension.
@@ -32,6 +33,9 @@ type service struct {
 	all    atomic.Pointer[officeext.Installations]
 	places *cache[place]
 	brands *cache[brand]
+
+	// unnamed counts who sends to anonymous forms, and is never written down.
+	unnamed hourly
 
 	wake chan struct{}
 	// sending holds a place for each answer with files that arrives.
@@ -101,8 +105,10 @@ func (s *service) Usage(ctx context.Context, in officeext.Installation) ([]offic
 
 func (s *service) Commands() map[string]officeext.Command {
 	return map[string]officeext.Command{
-		"ctoup_forms_list": s.list, "ctoup_forms_open": s.open, "ctoup_forms_page": s.page, "ctoup_forms_save": s.save,
-		"ctoup_forms_try": s.try, "ctoup_forms_delete_test": s.deleteTest, "ctoup_forms_delete": s.delete,
-		"ctoup_forms_answers": s.answers, "ctoup_forms_export": s.export, "ctoup_forms_erase": s.erase,
+		"ctoup_forms_list": s.list, "ctoup_forms_open": s.open, "ctoup_forms_save": s.save,
+		"ctoup_forms_send": s.send, "ctoup_forms_delete": s.delete,
+		"ctoup_forms_answers": s.answers, "ctoup_forms_export": s.export,
+		"ctoup_forms_meeting":  s.meeting,
+		"ctoup_forms_describe": officeext.Things(s.things), "ctoup_forms_find": officeext.Things(s.things),
 	}
 }

@@ -354,7 +354,7 @@ func TestTryWithAFile(t *testing.T) {
 	try := func(data []byte) tried {
 		file := r.in.PickFile(ana, "plan.pdf", data)
 		typed := string(must1(json.Marshal(url.Values{"q-plan": {file}, inputEmail: {lea}})))
-		return dataOf[tried](t, r.run("ctoup_forms_try", map[string]any{"id": id, "answers": typed, "files": []string{file}}))
+		return dataOf[tried](t, r.run("ctoup_forms_send", map[string]any{"test": true, "id": id, "answers": typed, "files": []string{file}}))
 	}
 	if got := try([]byte("MZ\x90\x00")); got.Card != nil || !strings.Contains(got.Page, "not of a kind") {
 		t.Errorf("%+v", got)

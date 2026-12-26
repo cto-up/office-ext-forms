@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from "vue";
 import type { Draft } from "./draft";
-import { refusedIn, type Listed, type Office } from "./service";
+import { refusedIn, type Listed, type Office, type ToAnswer } from "./service";
 import type { en } from "./words";
 
 const { app, w, unsaved } = defineProps<{
@@ -9,16 +9,17 @@ const { app, w, unsaved } = defineProps<{
   w: typeof en;
   unsaved: Draft[];
 }>();
-const emit = defineEmits<{ open: [id: string]; make: []; person: [] }>();
+const emit = defineEmits<{ open: [id: string]; make: []; person: []; answer: [id: string] }>();
 
 const forms = ref<Listed[]>();
+const toAnswer = ref<ToAnswer[]>([]);
 const state = ref("loading");
 
 const items = computed(() =>
   (forms.value ?? []).map((f) => ({
     id: f.id,
     title: f.title.trim() || w.untitled,
-    text: [f.closed && w.isClosed, w.answers(f.answers), refusedIn(f) && w.refused(refusedIn(f))]
+    text: [f.closed && w.isClosed, f.few ? w.few : w.answers(f.answers), refusedIn(f) && w.refused(refusedIn(f))]
       .filter(Boolean)
       .join(" · "),
     note: unsaved.some((d) => d.mine.id === f.id) ? w.notSavedYet : "",
@@ -27,9 +28,9 @@ const items = computed(() =>
 
 async function load() {
   try {
-    forms.value = (
-      await app.run<{ forms: Listed[] }>("ctoup_forms_list")
-    ).forms;
+    const all = await app.run<{ forms: Listed[]; toAnswer: ToAnswer[] }>("ctoup_forms_list");
+    forms.value = all.forms;
+    toAnswer.value = all.toAnswer;
     state.value = "";
   } catch {
     if (!forms.value) state.value = "failed";
@@ -53,6 +54,15 @@ onUnmounted(app.onRefresh(load));
         w.newForm
       }}</office-button>
     </header>
+    <section v-if="toAnswer.length" class="to-answer">
+      <h2>{{ w.toAnswer }}</h2>
+      <office-list
+        :label="w.toAnswer"
+        pick
+        :items="toAnswer"
+        @pick="emit('answer', $event.detail.id)"
+      />
+    </section>
     <section v-if="forms && !forms.length" class="start">
       <h2>{{ w.start }}</h2>
       <p>{{ w.startMore }}</p>
@@ -60,8 +70,9 @@ onUnmounted(app.onRefresh(load));
         w.newForm
       }}</office-button>
     </section>
+    <h2 v-if="toAnswer.length && forms?.length">{{ w.yours }}</h2>
     <office-list
-      v-else
+      v-if="!forms || forms.length"
       :label="w.forms"
       pick
       :state="state"

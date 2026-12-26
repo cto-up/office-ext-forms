@@ -17,6 +17,7 @@ globalThis.formPage = (root, { send = overTheWeb, pick } = {}) => {
     problem.textContent = sentence;
     problem.hidden = false;
     problem.scrollIntoView({ block: "center" });
+    problem.dispatchEvent(new Event("said"));
   }
 
   function given(id) {

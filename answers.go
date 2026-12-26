@@ -126,6 +126,7 @@ type summed struct {
 	// Summed is how many answers the questions add up: at most maxSummed.
 	Summed    int     `json:"summed"`
 	Questions []block `json:"questions"`
+	Anonymous bool    `json:"anonymous,omitempty"`
 	// Shortened says that some words or choices are left out, for their size.
 	Shortened bool `json:"shortened,omitempty"`
 }
@@ -180,38 +181,69 @@ func (s *service) answers(ctx context.Context, in officeext.Installation, run of
 	if a.View == viewSummary && f.ID != "" {
 		return s.summarize(ctx, run, f, w)
 	}
-	return s.readAnswers(ctx, in, run, w)
+	return s.readAnswers(ctx, in, run, f, w)
 }
 
-func (s *service) summarize(ctx context.Context, run officeext.Run, f form, w which) (string, error) {
-	out := summed{Form: formRef{f.ID, f.titled()}}
+// which are the answers of f to read.
+func (s *store) which(ctx context.Context, f form, w which) (which, counts, error) {
+	if f.Anonymous {
+		if err := s.readTogether(ctx, f); err != nil {
+			return w, counts{}, err
+		}
+	}
+	c, err := s.counts(ctx, f)
+	w.none = f.Anonymous && c.Kept < group
+	return w, c, err
+}
+
+// summaries are the sizes of a summary, from all of it to what an agent can get.
+var summaries = []size{{maxChoices, noCut}, {maxChoices, 200}, {10, 100}, {4, 40}, {0, 10}}
+
+// sum adds up the answers of f, for who may read them.
+func (s *service) sum(ctx context.Context, f form, w which) (*summed, error) {
+	out := &summed{Form: formRef{f.ID, f.titled()}, Anonymous: f.Anonymous}
 	var all tallies
 	w.most = maxSummed
-	err := s.db.said(ctx, w, func(x said) bool {
+	var err error
+	if w, out.Counts, err = s.db.which(ctx, f, w); err != nil {
+		return nil, err
+	}
+	err = s.db.said(ctx, w, func(x said) bool {
 		out.Summed++
 		all.add(x.answer)
 		return true
 	})
 	if err != nil {
-		return "", err
-	}
-	if out.Counts, err = s.db.counts(ctx, f); err != nil {
-		return "", err
+		return nil, err
 	}
 	// Without Office, the questions have the words of the answers.
 	p, _ := s.placeOf(ctx, f.installation, f.team)
 	out.Questions = all.blocks(f, f.asks(p.fields, wordsIn(f.lang)))
+	if out.Counts.Few {
+		out.Questions = []block{}
+	}
+	return out, nil
+}
+
+func (s *service) summarize(ctx context.Context, run officeext.Run, f form, w which) (string, error) {
+	out, err := s.sum(ctx, f, w)
+	if err != nil {
+		return "", err
+	}
 	says := officeext.Text{
 		"en": fmt.Sprintf("Answers to “%s”: %d.", oneLine(f.titled(), maxTitle), out.Counts.Answers),
 		"fr": fmt.Sprintf("Réponses à « %s » : %d.", oneLine(f.titled(), maxTitle), out.Counts.Answers),
 	}
-	return says.In(run.Locale), give(run, []size{{maxChoices, noCut}, {maxChoices, 200}, {10, 100}, {4, 40}, {0, 10}}, func(z size) any { return out.at(z) })
+	if out.Counts.Few {
+		says = tooFew(f).Message
+	}
+	return says.In(run.Locale), give(run, summaries, func(z size) any { return out.at(z) })
 }
 
 // answered is one answer. What its sender wrote is in Quoted.
 type answered struct {
 	ID     string    `json:"id"`
-	At     time.Time `json:"at"`
+	At     time.Time `json:"at,omitzero"`
 	Form   formRef   `json:"form"`
 	Card   *onBoard  `json:"card,omitempty"`
 	Quoted wrote     `json:"quoted"`
@@ -219,6 +251,7 @@ type answered struct {
 
 type wrote struct {
 	Email  string  `json:"email"`
+	Name   string  `json:"name,omitempty"`
 	Values []shown `json:"values"`
 }
 
@@ -243,9 +276,15 @@ type someAnswers struct {
 	Shortened bool   `json:"shortened,omitempty"`
 }
 
-func (s *service) readAnswers(ctx context.Context, in officeext.Installation, run officeext.Run, w which) (string, error) {
+func (s *service) readAnswers(ctx context.Context, in officeext.Installation, run officeext.Run, f form, w which) (string, error) {
 	var found []said
 	w.most = atOnceRead + 1
+	if f.Anonymous {
+		var err error
+		if w, _, err = s.db.which(ctx, f, w); err != nil {
+			return "", err
+		}
+	}
 	if err := s.db.said(ctx, w, func(x said) bool {
 		found = append(found, x)
 		return true
@@ -268,7 +307,10 @@ func (s *service) readAnswers(ctx context.Context, in officeext.Installation, ru
 				break
 			}
 			short := func(text string) string { return cut(text, z.text, &out.Shortened) }
-			one := answered{ID: strconv.FormatInt(x.id, 10), At: x.at.UTC().Truncate(time.Second), Form: formRef{x.form, short(x.title)}, Card: cards[x.card], Quoted: wrote{Email: x.answer.Email, Values: []shown{}}}
+			one := answered{ID: strconv.FormatInt(x.id, 10), Form: formRef{x.form, short(x.title)}, Card: cards[x.card], Quoted: wrote{Email: x.answer.Email, Name: short(x.answer.Name), Values: []shown{}}}
+			if !f.Anonymous {
+				one.At = x.at.UTC().Truncate(time.Second)
+			}
 			for _, v := range x.answer.Values {
 				one.Quoted.Values = append(one.Quoted.Values, shown{short(v.Label), short(v.Shown)})
 			}
@@ -286,32 +328,44 @@ var stateWords = map[string]officeext.Text{
 	"DONE":        {"en": "Done", "fr": "Fait"},
 }
 
-// cardsOf says where the cards of these answers are, in two calls to Office. If
+// cardsOf says where the cards of these answers are, in three calls to Office. If
 // Office does not answer, they are there without their state.
 func (s *service) cardsOf(ctx context.Context, in officeext.Installation, run officeext.Run, team string, found []said) map[string]*onBoard {
-	out, from := map[string]*onBoard{}, []string{}
+	out, from := map[string]*onBoard{}, map[string][]string{}
 	for _, x := range found {
 		if x.card != "" {
 			out[x.card] = &onBoard{URL: cardURL(in, x.card)}
-			if !slices.Contains(from, x.answer.Email) {
-				from = append(from, x.answer.Email)
+			field, who := fieldFrom, x.answer.Email
+			if x.answer.Person != "" {
+				field, who = fieldPerson, x.answer.Person
+			}
+			if !slices.Contains(from[field], who) {
+				from[field] = append(from[field], who)
 			}
 		}
 	}
 	if len(out) == 0 {
 		return out
 	}
+	type onList struct {
+		ID       string `json:"id"`
+		ColumnID string `json:"columnId"`
+		Status   string `json:"status"`
+	}
 	var list struct {
-		Items []struct {
-			ID       string `json:"id"`
-			ColumnID string `json:"columnId"`
-			Status   string `json:"status"`
-		} `json:"items"`
-		Truncated bool `json:"truncated"`
+		Items     []onList
+		Truncated bool
 	}
 	columns, err := columnsOf(ctx, run, team)
-	if err == nil {
-		err = run.AsPerson.Call(ctx, "office_list_items", map[string]any{"board": team, "fields": map[string]any{fieldFrom: from}}, &list)
+	for field, who := range from {
+		var some struct {
+			Items     []onList `json:"items"`
+			Truncated bool     `json:"truncated"`
+		}
+		if err == nil {
+			err = run.AsPerson.Call(ctx, "office_list_items", map[string]any{"board": team, "fields": map[string]any{field: who}}, &some)
+		}
+		list.Items, list.Truncated = append(list.Items, some.Items...), list.Truncated || some.Truncated
 	}
 	if err != nil {
 		s.log.Warn("the state of the cards was not read", "office", codeOf(err), "error", err)
@@ -361,13 +415,19 @@ func (s *service) listForAgent(ctx context.Context, in officeext.Installation, r
 			return "", err
 		}
 		for _, f := range forms {
-			all = append(all, one{formRef{f.ID, f.titled()}, b.Name, f.Answers, f.closed(f.Answers, time.Now())})
+			all = append(all, one{formRef{f.ID, f.titled()}, b.Name, f.Answers, f.closed(f.came, time.Now())})
 		}
 	}
 	says := officeext.Text{"en": fmt.Sprintf("Forms: %d.", len(all)), "fr": fmt.Sprintf("Formulaires : %d.", len(all))}
 	return says.In(run.Locale), give(run, []size{{items: 200}, {items: 80}, {items: 20}}, func(z size) any {
 		return map[string]any{"forms": all[:min(z.items, len(all))], "notListed": max(0, len(all)-z.items)}
 	})
+}
+
+func tooFew(f form) officeext.Problem {
+	return problem("",
+		fmt.Sprintf("“%s” is anonymous, and has fewer than %d answers to read. They show from the %dth on, so that nobody is recognized.", oneLine(f.titled(), maxTitle), group, group),
+		fmt.Sprintf("« %s » est anonyme, et a moins de %d réponses à lire. Elles s'affichent à partir de la %de, pour que personne ne soit reconnu.", oneLine(f.titled(), maxTitle), group, group))
 }
 
 // erase forgets one person, in every form of a team.

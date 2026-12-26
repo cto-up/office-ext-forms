@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -135,6 +137,25 @@ var migrations = []string{
 		at timestamptz NOT NULL DEFAULT now(),
 		UNIQUE (link_id, element)
 	);`,
+	// inside is an answer given in Office. One that is not grouped is anonymous
+	// and waits for others to be read with.
+	`ALTER TABLE {prefix}_forms
+		ADD COLUMN audience text NOT NULL DEFAULT 'public',
+		ADD COLUMN teams text[] NOT NULL DEFAULT '{}',
+		ADD COLUMN anonymous boolean NOT NULL DEFAULT false,
+		ADD COLUMN sites text[] NOT NULL DEFAULT '{}';
+	ALTER TABLE {prefix}_answers
+		ADD COLUMN inside boolean NOT NULL DEFAULT false,
+		ADD COLUMN grouped boolean NOT NULL DEFAULT true;
+	CREATE TABLE {prefix}_meetings (
+		installation_id uuid NOT NULL REFERENCES {prefix}_installations (id) ON DELETE CASCADE,
+		meeting_id text NOT NULL,
+		form_id text NOT NULL REFERENCES {prefix}_forms (id) ON DELETE CASCADE,
+		person_id text NOT NULL,
+		shown boolean NOT NULL DEFAULT false,
+		added_at timestamptz NOT NULL DEFAULT now(),
+		PRIMARY KEY (installation_id, meeting_id)
+	);`,
 }
 
 const (
@@ -175,12 +196,14 @@ var (
 )
 
 const formColumns = `f.id, f.installation_id::text, f.team_id, f.author_id, f.lang, f.title, f.intro, f.thanks, f.questions, f.version,
-	f.destination, f.closes_at, f.max_answers, f.keep_for, f.closing, f.contact, f.follow, f.received, f.handled, f.done`
+	f.destination, f.closes_at, f.max_answers, f.keep_for, f.closing, f.contact, f.follow, f.received, f.handled, f.done,
+	f.audience, f.teams, f.anonymous, f.sites`
 
 func scanForm(row pgx.Row, more ...any) (form, error) {
 	var f form
 	err := row.Scan(append([]any{&f.ID, &f.installation, &f.team, &f.author, &f.lang, &f.Title, &f.Intro, &f.Thanks, &f.Questions, &f.Version,
-		&f.Destination, &f.ClosesAt, &f.MaxAnswers, &f.KeepFor, &f.Closing, &f.Contact, &f.Follow, &f.Received, &f.Handled, &f.Done}, more...)...)
+		&f.Destination, &f.ClosesAt, &f.MaxAnswers, &f.KeepFor, &f.Closing, &f.Contact, &f.Follow, &f.Received, &f.Handled, &f.Done,
+		&f.Audience, &f.Teams, &f.Anonymous, &f.Sites}, more...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return f, errNoForm
 	}
@@ -199,18 +222,23 @@ func (s *store) form(ctx context.Context, installation, team, id string) (form, 
 
 // save makes empty into a form when id is "", or changes the form id of its
 // team. change gets the form as it is now: two people who save at once both do.
-func (s *store) save(ctx context.Context, empty form, id string, change func(was form) (form, error)) (f form, err error) {
+// answers are those it has, sent or kept for later.
+func (s *store) save(ctx context.Context, empty form, id string, change func(was form, answers int) (form, error)) (f form, err error) {
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		was := empty
+		was, answers := empty, 0
 		if id == "" {
 			err = s.room(ctx, tx, empty)
 		} else {
 			was, err = scanForm(tx.QueryRow(ctx, sql(`SELECT `+formColumns+` FROM {prefix}_forms f WHERE installation_id = $1 AND team_id = $2 AND id = $3 FOR UPDATE`), empty.installation, empty.team, id))
+			if err == nil {
+				err = tx.QueryRow(ctx, sql(`SELECT (SELECT count(*) FROM {prefix}_answers WHERE form_id = $1 AND NOT test)
+					+ (SELECT count(*) FROM {prefix}_links WHERE form_id = $1 AND answer_id IS NULL)`), id).Scan(&answers)
+			}
 		}
 		if err != nil {
 			return err
 		}
-		if f, err = change(was); err != nil {
+		if f, err = change(was, answers); err != nil {
 			return err
 		}
 		questions, err := json.Marshal(append([]question{}, f.Questions...))
@@ -218,14 +246,15 @@ func (s *store) save(ctx context.Context, empty form, id string, change func(was
 			return err
 		}
 		if id == "" {
-			f, err = scanForm(tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_forms AS f (id, installation_id, team_id, author_id, lang, title, intro, thanks, questions, destination, closes_at, max_answers, keep_for, closing, contact, follow, received, handled, done)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING `+formColumns), rand.Text(), f.installation, f.team, f.author, f.lang, f.Title, f.Intro, f.Thanks, questions,
-				f.Destination, f.ClosesAt, f.MaxAnswers, f.KeepFor, f.Closing, f.Contact, f.Follow, f.Received, f.Handled, f.Done))
+			f, err = scanForm(tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_forms AS f (id, installation_id, team_id, author_id, lang, title, intro, thanks, questions, destination, closes_at, max_answers, keep_for, closing, contact, follow, received, handled, done, audience, teams, anonymous, sites)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) RETURNING `+formColumns), rand.Text(), f.installation, f.team, f.author, f.lang, f.Title, f.Intro, f.Thanks, questions,
+				f.Destination, f.ClosesAt, f.MaxAnswers, f.KeepFor, f.Closing, f.Contact, f.Follow, f.Received, f.Handled, f.Done, f.Audience, f.Teams, f.Anonymous, f.Sites))
 			return err
 		}
 		f, err = scanForm(tx.QueryRow(ctx, sql(`UPDATE {prefix}_forms f SET title = $2, intro = $3, thanks = $4, questions = $5, version = version + 1, updated_at = now(),
-			destination = $6, closes_at = $7, max_answers = $8, keep_for = $9, closing = $10, contact = $11, follow = $12, received = $13, handled = $14, done = $15
-			WHERE id = $1 RETURNING `+formColumns), id, f.Title, f.Intro, f.Thanks, questions, f.Destination, f.ClosesAt, f.MaxAnswers, f.KeepFor, f.Closing, f.Contact, f.Follow, f.Received, f.Handled, f.Done))
+			destination = $6, closes_at = $7, max_answers = $8, keep_for = $9, closing = $10, contact = $11, follow = $12, received = $13, handled = $14, done = $15,
+			audience = $16, teams = $17, anonymous = $18, sites = $19
+			WHERE id = $1 RETURNING `+formColumns), id, f.Title, f.Intro, f.Thanks, questions, f.Destination, f.ClosesAt, f.MaxAnswers, f.KeepFor, f.Closing, f.Contact, f.Follow, f.Received, f.Handled, f.Done, f.Audience, f.Teams, f.Anonymous, f.Sites))
 		return err
 	})
 	return f, err
@@ -262,6 +291,32 @@ type counts struct {
 	// Files are those whose card is made, and has not all their files.
 	Files   int            `json:"files"`
 	Refused map[string]int `json:"refused"`
+	// Few says that an anonymous form has none to four answers, and not which.
+	Few bool `json:"few,omitempty"`
+	// Full says that as many came as the form takes.
+	Full bool `json:"full,omitempty"`
+	// came is all of them, to know whether the form is closed. Of an anonymous
+	// form, alone are those that nobody has read yet, and aloneKept those of them
+	// that still have their words.
+	came, alone, aloneKept int
+}
+
+func (c *counts) scan() []any {
+	return []any{&c.came, &c.Kept, &c.Waiting, &c.Files, &c.Refused, &c.alone, &c.aloneKept}
+}
+
+// of leaves out what the team of an anonymous form is not to see: a number that
+// grows by one says who has just answered, so this one grows by five.
+func (c counts) of(f form) counts {
+	c.Answers, c.Full = c.came, f.MaxAnswers > 0 && c.came >= f.MaxAnswers
+	if !f.Anonymous {
+		return c
+	}
+	c.Answers, c.Kept = c.came-c.alone%group, c.Kept-c.aloneKept%group
+	if c.Few = c.Kept < group; c.Few {
+		c.Answers, c.Kept = 0, 0
+	}
+	return c
 }
 
 const countColumns = `(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND NOT a.test),
@@ -269,7 +324,9 @@ const countColumns = `(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id =
 	(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND a.told IS NOT NULL AND a.card_id = ''),
 	(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND a.told IS NOT NULL AND a.card_id <> ''),
 	(SELECT COALESCE(jsonb_object_agg(reason, n), '{}') FROM (SELECT reason, sum(n) AS n FROM {prefix}_refused r
-		WHERE r.form_id = f.id AND day > current_date - $3::int GROUP BY reason) AS r)`
+		WHERE r.form_id = f.id AND day > current_date - $3::int GROUP BY reason) AS r),
+	(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND NOT a.grouped),
+	(SELECT count(*) FROM {prefix}_answers a WHERE a.form_id = f.id AND NOT a.grouped AND a.said IS NOT NULL)`
 
 type listed struct {
 	form
@@ -283,15 +340,16 @@ func (s *store) list(ctx context.Context, installation, team string) ([]listed, 
 		return nil, fmt.Errorf("list the forms: %w", err)
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (l listed, err error) {
-		l.form, err = scanForm(row, &l.Answers, &l.Kept, &l.Waiting, &l.Files, &l.Refused)
+		l.form, err = scanForm(row, l.scan()...)
+		l.counts = l.of(l.form)
 		return l, err
 	})
 }
 
 func (s *store) counts(ctx context.Context, f form) (c counts, err error) {
 	err = s.pool.QueryRow(ctx, sql(`SELECT `+countColumns+` FROM {prefix}_forms f WHERE f.installation_id = $1 AND f.id = $2`), f.installation, f.ID, refusedDays).
-		Scan(&c.Answers, &c.Kept, &c.Waiting, &c.Files, &c.Refused)
-	return c, err
+		Scan(c.scan()...)
+	return c.of(f), err
 }
 
 var errWaiting = errors.New("answers wait for their card")
@@ -310,7 +368,7 @@ func (s *store) delete(ctx context.Context, installation, team, id string) error
 }
 
 func (s *store) usage(ctx context.Context, installation string) (forms, answers int64, err error) {
-	err = s.pool.QueryRow(ctx, sql(`SELECT (SELECT count(*) FROM {prefix}_forms WHERE installation_id = $1), (SELECT count(*) FROM {prefix}_answers WHERE installation_id = $1)`), installation).Scan(&forms, &answers)
+	err = s.pool.QueryRow(ctx, sql(`SELECT (SELECT count(*) FROM {prefix}_forms WHERE installation_id = $1), (SELECT count(*) FROM {prefix}_answers WHERE installation_id = $1 AND grouped)`), installation).Scan(&forms, &answers)
 	return forms, answers, err
 }
 
@@ -318,6 +376,7 @@ func (s *store) usage(ctx context.Context, installation string) (forms, answers 
 const (
 	refusedEmail   = "email"
 	refusedNetwork = "network"
+	refusedPerson  = "person"
 	refusedDay     = "day"
 	refusedRobot   = "robot"
 	// refusedFile is a file that no card took in time.
@@ -328,10 +387,11 @@ const (
 	refusedClosed = "closed"
 )
 
-// ceiling is how many answers an organization takes within a time.
+// ceiling is how many answers an organization takes within a time. Those given
+// inside Office have their own of a day.
 type ceiling struct {
 	reason, where string
-	most          int
+	most, inside  int
 	within        time.Duration
 }
 
@@ -339,12 +399,14 @@ const (
 	maxFromEmail   = 5
 	maxFromNetwork = 60
 	maxInADay      = 200
+	// maxInsideADay is for the members, whom Office slows down by itself.
+	maxInsideADay = 2000
 )
 
 var ceilings = []ceiling{
-	{refusedEmail, `sender = $2`, maxFromEmail, time.Hour},
-	{refusedNetwork, `network = $2`, maxFromNetwork, time.Hour},
-	{refusedDay, `$2 = ''`, maxInADay, 24 * time.Hour},
+	{refusedEmail, `sender = $2`, maxFromEmail, maxFromEmail, time.Hour},
+	{refusedNetwork, `network = $2`, maxFromNetwork, maxFromNetwork, time.Hour},
+	{refusedDay, `inside::text = $2`, maxInADay, maxInsideADay, 24 * time.Hour},
 }
 
 // overError is an answer over a ceiling, and how long until one fits.
@@ -362,6 +424,22 @@ type visit struct {
 	answer               answer
 	// link is the private one to give, if any, and draft the one it was typed under.
 	link, draft string
+	inside      bool
+}
+
+// errTurned is an answer to a form that became anonymous, or no longer is, since
+// it was read.
+var errTurned = errors.New("the form says something else about who sees the answers")
+
+// firstRandom is over any id that the database counts, and all of them are
+// numbers that JavaScript has.
+const firstRandom = 1 << 45
+
+// scattered is the id of an anonymous answer: its place says nothing of when it came.
+func scattered() int64 {
+	var raw [8]byte
+	_, _ = rand.Read(raw[:])
+	return firstRandom + int64(binary.BigEndian.Uint64(raw[:])%(1<<53-firstRandom)) //nolint:gosec // under 1<<53
 }
 
 // take keeps an answer, or says which ceiling it is over. kept is false for one
@@ -383,27 +461,45 @@ func (s *store) take(ctx context.Context, f form, v visit) (kept bool, err error
 		if err := tx.QueryRow(ctx, sql(`SELECT EXISTS (SELECT 1 FROM {prefix}_answers WHERE form_id = $1 AND key = $2)`), f.ID, v.key).Scan(&before); err != nil || before {
 			return err
 		}
+		// Held until it is kept, so that nobody changes what was promised meanwhile.
+		if now, err := scanForm(tx.QueryRow(ctx, sql(`SELECT `+formColumns+` FROM {prefix}_forms f WHERE id = $1 FOR SHARE`), f.ID)); err != nil {
+			return err
+		} else if now.Anonymous != f.Anonymous {
+			return errTurned
+		}
 		if shut, err := isClosed(ctx, tx, f.ID); err != nil {
 			return err
 		} else if shut {
 			return errClosed
 		}
 		for _, c := range ceilings {
-			who := map[string]string{refusedEmail: v.sender, refusedNetwork: v.network}[c.reason]
+			who := map[string]string{refusedEmail: v.sender, refusedNetwork: v.network, refusedDay: strconv.FormatBool(v.inside)}[c.reason]
+			if who == "" {
+				continue
+			}
+			most := c.most
+			if v.inside {
+				most = c.inside
+			}
 			var wait float64
 			err := tx.QueryRow(ctx, sql(`SELECT EXTRACT(EPOCH FROM sent_at + make_interval(secs => $4) - now())::float8 FROM {prefix}_answers
 				WHERE installation_id = $1 AND NOT test AND `+c.where+` AND sent_at > now() - make_interval(secs => $4)
-				ORDER BY sent_at DESC OFFSET $3 LIMIT 1`), f.installation, who, c.most-1, c.within.Seconds()).Scan(&wait)
+				ORDER BY sent_at DESC OFFSET $3 LIMIT 1`), f.installation, who, most-1, c.within.Seconds()).Scan(&wait)
 			if err == nil {
-				return overError{c.reason, c.most, time.Duration(wait * float64(time.Second))}
+				return overError{c.reason, most, time.Duration(wait * float64(time.Second))}
 			}
 			if !errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("count the answers: %w", err)
 			}
 		}
 		var row int64
-		if err := tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_answers (installation_id, form_id, key, ref, sender, network, told, said) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`),
-			f.installation, f.ID, v.key, newRef(), v.sender, v.network, told, said).Scan(&row); err != nil {
+		if f.Anonymous {
+			err = keepAlone(ctx, tx, f, v, said)
+		} else {
+			err = tx.QueryRow(ctx, sql(`INSERT INTO {prefix}_answers (installation_id, form_id, key, ref, sender, network, told, said, inside) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`),
+				f.installation, f.ID, v.key, newRef(), v.sender, v.network, told, said, v.inside).Scan(&row)
+		}
+		if err != nil {
 			return fmt.Errorf("keep an answer: %w", err)
 		}
 		kept = true
@@ -418,6 +514,27 @@ func (s *store) take(ctx context.Context, f form, v visit) (kept bool, err error
 		return ownFiles(ctx, tx, row, v.answer.files)
 	})
 	return kept && err == nil, err
+}
+
+// keepAlone keeps an anonymous answer with its day only.
+func keepAlone(ctx context.Context, tx pgx.Tx, f form, v visit, said []byte) error {
+	_, err := tx.Exec(ctx, sql(`INSERT INTO {prefix}_answers (id, installation_id, form_id, key, ref, said, inside, grouped, sent_at, next_at)
+		OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, '', $5, $6, false, date_trunc('day', now()), date_trunc('day', now()))`),
+		scattered(), f.installation, f.ID, v.key, said, v.inside)
+	return err
+}
+
+// readTogether lets the anonymous answers that nobody has read be, once they are
+// five: what is new since the last reading is then never that of one person.
+func (s *store) readTogether(ctx context.Context, f form) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := oneAtATime(ctx, tx, f.installation); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, sql(`UPDATE {prefix}_answers SET grouped = true WHERE form_id = $1 AND NOT grouped
+			AND (SELECT count(*) FROM {prefix}_answers WHERE form_id = $1 AND NOT grouped AND said IS NOT NULL) >= $2`), f.ID, group)
+		return err
+	})
 }
 
 func ownFiles(ctx context.Context, tx pgx.Tx, row int64, files []string) error {

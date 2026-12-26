@@ -23,6 +23,11 @@ declare global {
     unsaved: boolean;
     /** The card of a panel; none for the page Forms. */
     CARD: string;
+    /** A panel in a meeting, and what it shared. */
+    MEETING: string;
+    GUEST: boolean;
+    shared: unknown[];
+    signal(): void;
     panel(card: string, ops?: unknown[]): Promise<{ version: number; elements: object }>;
     /** Has the panel show what is on the card now. */
     look(): Promise<void>;
@@ -49,9 +54,15 @@ window.look = async () => {
   frame.contentWindow!.postMessage({ v: 1, event: "state", data }, "*");
 };
 
+window.shared = [];
+/** Somebody else in the meeting changed the shared state. */
+window.signal = () =>
+  frame.contentWindow!.postMessage({ v: 1, event: "state", data: { version: 1, canEdit: true, elements: {} } }, "*");
+
 async function answer({ method, params }: Request): Promise<unknown> {
   switch (method) {
     case "apply":
+      if (window.MEETING) return { version: window.shared.push(params.ops) };
       return window.panel(window.CARD, params.ops);
     case "connect":
       if (window.CARD)
@@ -66,6 +77,20 @@ async function answer({ method, params }: Request): Promise<unknown> {
           full: false,
           canEdit: true,
           ...(await window.panel(window.CARD)),
+        };
+      if (window.MEETING)
+        return {
+          app: { key: "ctoup_forms_meeting", name: "Form", version: "1.0.0", permissions: ["state", "run"] },
+          stateId: "s2",
+          me: { userId: "ana", name: "Ana", color: "#336699" },
+          locale: window.LOCALE,
+          theme: { dark: window.IS_DARK, vars: window.VARS },
+          guest: window.GUEST,
+          surface: "meeting_panel",
+          full: false,
+          canEdit: true,
+          version: 0,
+          elements: {},
         };
       return {
         app: { key: "ctoup_forms_page", name: "Forms", version: "1.0.0", permissions: ["state"] },

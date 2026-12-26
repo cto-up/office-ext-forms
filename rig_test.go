@@ -158,6 +158,9 @@ func newRig(t *testing.T) *rig {
 		return map[string]any{"columns": []column{{ID: "c1", Name: "To plan"}, {ID: "c2", Name: "", Done: true}}, "fields": *r.board.Load()}, nil
 	})
 	r.office.Answer("office_list_items", r.items)
+	r.office.Answer("office_list_boards", func(json.RawMessage) (any, error) {
+		return map[string]any{"boards": []map[string]any{{"teamId": nil, "name": "Private"}, {"teamId": team, "name": "Garden"}, {"teamId": "team-2", "name": "Sales"}}}, nil
+	})
 	r.in = r.office.Install(nil)
 	return r
 }
@@ -168,7 +171,8 @@ func (r *rig) look() {
 	all := []boardCard{}
 	for _, c := range r.office.Cards() {
 		from, _ := c.Field(fieldFrom).(string)
-		all = append(all, boardCard{c.ID, "c1", "TODO", from})
+		who, _ := json.Marshal(c.Field(fieldPerson))
+		all = append(all, boardCard{c.ID, "c1", "TODO", from, string(who)})
 	}
 	r.seen.Store(&all)
 }
@@ -178,6 +182,7 @@ type boardCard struct {
 	ColumnID string `json:"columnId"`
 	Status   string `json:"status"`
 	from     string
+	who      string
 }
 
 // items are the cards of some addresses, as they were at the last look.
@@ -187,7 +192,7 @@ func (r *rig) items(args json.RawMessage) (any, error) {
 	out := []boardCard{}
 	if all := r.seen.Load(); all != nil {
 		for _, c := range *all {
-			if slices.Contains(a.Fields[fieldFrom], c.from) {
+			if slices.Contains(a.Fields[fieldFrom], c.from) || slices.ContainsFunc(a.Fields[fieldPerson], func(id string) bool { return strings.Contains(c.who, `"`+id+`"`) }) {
 				out = append(out, c)
 			}
 		}

@@ -5,10 +5,12 @@ import type { AppFile } from "./service";
 import Sheet from "./Sheet.vue";
 
 /** The public page itself, drawn by the service. */
-const { page, send, pick } = defineProps<{
+const { page, send, pick, begin } = defineProps<{
   page: string;
   send: (answers: FormData) => Promise<{ html: string; done: boolean }>;
   pick: (max: number) => Promise<AppFile[]>;
+  /** Somebody asked to type in it: its first question has the focus. */
+  begin?: boolean;
 }>();
 const sheet = useTemplateRef<InstanceType<typeof Sheet>>("sheet");
 const box = useTemplateRef<HTMLElement>("box");
@@ -39,9 +41,9 @@ watch(
   [() => page, box],
   async () => {
     await nextTick();
-    if (!box.value) return;
+    if (!box.value?.querySelector("form")) return;
     live = globalThis.formPage(box.value, { send, pick });
-    box.value.querySelector<HTMLElement>("form :is(input, textarea, select)")?.focus();
+    if (begin) box.value.querySelector<HTMLElement>("form :is(input, textarea, select)")?.focus();
   },
   { flush: "post" }
 );

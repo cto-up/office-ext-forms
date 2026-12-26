@@ -514,7 +514,11 @@ thead th {
 }
 .settings fieldset {
   min-width: 0;
-  margin: 0;
+  margin-inline: 0;
+  margin-bottom: 0;
+}
+.settings > :first-child {
+  margin-top: 0;
 }
 .settings legend {
   float: left;
@@ -555,7 +559,7 @@ thead th {
   gap: 0 1rem;
   margin-bottom: 0.75rem;
 }
-.settings :is(.pair input, select) {
+.settings :is(.pair input, .site input, .code, select) {
   box-sizing: border-box;
   width: 100%;
   min-height: 2.75rem;
@@ -566,6 +570,45 @@ thead th {
   color: inherit;
   color-scheme: inherit;
   font: inherit;
+}
+.teams {
+  margin-left: 2rem;
+}
+.apart {
+  margin-top: 0.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid hsl(var(--border));
+}
+.site input {
+  flex: 1;
+  min-width: 0;
+}
+.wrong-text {
+  color: hsl(var(--destructive));
+}
+.sites {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.settings .code {
+  padding: 0.625rem 0.75rem;
+  margin-bottom: 0.5rem;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+  resize: vertical;
+}
+.to-answer {
+  margin-bottom: 1.5rem;
+}
+.fill {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1rem 0 4rem;
+}
+.fill .below {
+  padding: 0 1rem;
 }
 .settings office-field {
   margin-top: 1rem;

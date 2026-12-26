@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "office-ext dev",
-    "build": "vite build && vite build --mode request",
+    "build": "vite build && vite build --mode request && vite build --mode meeting",
     "test": "vue-tsc --noEmit && vitest run && npm run build && office-ext check --catalog",
     "test:browser": "npm run build && playwright test",
     "check": "office-ext check --catalog",

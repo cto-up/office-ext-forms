@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import Website from "./Website.vue";
 import type { Draft } from "./draft";
 import { isClosed, type Keep } from "./service";
 import type { en } from "./words";
@@ -13,6 +14,21 @@ const STATES = ["received", "handled", "done"] as const;
 const form = computed(() => draft.mine);
 const shut = computed(() => isClosed(form.value, about.counts));
 const files = computed(() => form.value.questions.some((q) => q.kind === "file"));
+
+const AUDIENCES = ["public", "members", "teams"] as const;
+/** Those that may answer: a team that this person does not see is there without its name. */
+const others = computed(() => [
+  ...about.teams.filter((t) => t.id !== about.team),
+  ...form.value.teams
+    .filter((id) => !about.teams.some((t) => t.id === id))
+    .map((id) => ({ id, name: w.otherTeam })),
+]);
+
+function anonymous(e: Event) {
+  const { checked } = e.target as HTMLInputElement;
+  form.value.anonymous = checked;
+  if (checked) form.value.destination = "answers";
+}
 
 const KEEPS: Keep[] = ["30_days", "1_year", "until_erased"];
 /** A shorter time erases answers: it is asked first. */
@@ -64,10 +80,40 @@ function openAgain() {
 <template>
   <main class="settings">
     <fieldset>
+      <legend>{{ w.audience }}</legend>
+      <label v-for="a in AUDIENCES" :key="a" class="pick">
+        <input v-model="form.audience" type="radio" name="audience" :value="a" />
+        <span>{{ w.audiences[a] }}<small>{{ w.audiencesMore[a] }}</small></span>
+      </label>
+      <div v-if="form.audience === 'teams'" class="teams" role="group" :aria-label="w.whichTeams">
+        <label v-for="t in others" :key="t.id" class="pick">
+          <input v-model="form.teams" type="checkbox" :value="t.id" />
+          <span>{{ t.name }}</span>
+        </label>
+        <p v-if="!others.length" class="muted">{{ w.noTeams }}</p>
+      </div>
+      <label class="pick apart">
+        <input type="checkbox" :checked="form.anonymous" :disabled="files && !form.anonymous" @change="anonymous" />
+        <span
+          >{{ w.anonymous
+          }}<small>{{ files ? w.filesNotAnonymous : w.anonymousHint(limits.group) }}</small></span
+        >
+      </label>
+    </fieldset>
+
+    <fieldset>
       <legend>{{ w.destination }}</legend>
       <label class="pick">
-        <input v-model="form.destination" type="radio" value="cards" />
-        <span>{{ w.toCards }}<small>{{ w.toCardsMore }}</small></span>
+        <input
+          v-model="form.destination"
+          type="radio"
+          value="cards"
+          :disabled="form.anonymous && form.destination === 'answers'"
+        />
+        <span
+          >{{ w.toCards
+          }}<small>{{ form.anonymous ? w.anonymousNoCards : w.toCardsMore }}</small></span
+        >
       </label>
       <label class="pick">
         <input
@@ -83,7 +129,7 @@ function openAgain() {
       </label>
     </fieldset>
 
-    <section v-if="form.destination === 'cards'" aria-labelledby="following">
+    <section v-if="form.destination === 'cards' && form.audience === 'public'" aria-labelledby="following">
       <h2 id="following">{{ w.following }}</h2>
       <label class="pick">
         <input v-model="form.follow" type="checkbox" />
@@ -101,6 +147,8 @@ function openAgain() {
         />
       </template>
     </section>
+
+    <Website v-if="form.audience === 'public'" :draft :w />
 
     <section aria-labelledby="closing">
       <h2 id="closing">{{ w.closing }}</h2>

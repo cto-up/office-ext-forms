@@ -27,6 +27,10 @@ const PARTS = [
   "received",
   "handled",
   "done",
+  "audience",
+  "teams",
+  "anonymous",
+  "sites",
 ] as const;
 const put = <K extends (typeof PARTS)[number]>(
   to: Partial<Pick<Form, K>>,
@@ -42,7 +46,7 @@ const same = (a: unknown, b: unknown) =>
 /** What changed from one to the other, or nothing. */
 export function diff(from: Form, to: Form): Change | undefined {
   const out: Change = {};
-  for (const p of PARTS) if (from[p] !== to[p]) put(out, p, to);
+  for (const p of PARTS) if (!same(from[p], to[p])) put(out, p, copy(to));
   const was = new Map(from.questions.map((q) => [q.id, q]));
   const now = new Set(to.questions.map((q) => q.id));
   const questions = to.questions.flatMap((q) => {

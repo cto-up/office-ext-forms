@@ -185,6 +185,8 @@ for (const { width, dark, locale } of [
     await save(page, form.id, { removed: ["people"] }, person);
     await page.setViewportSize({ width, height: 844 });
     const right = async (what: string) => {
+      // axe takes a button half under the bar at the top for a small one.
+      await page.frames()[1].evaluate(() => scrollTo(0, 0));
       expect(await violationsIn(page)).toEqual([]);
       expect(await page.frames()[1].evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       expect(await page.frames()[1].evaluate(() => [...document.querySelectorAll("main :is(input, select, summary)")].filter((e) => e.getBoundingClientRect().right > (e.closest("section, fieldset, details, form") ?? e).getBoundingClientRect().right).length)).toBe(0);

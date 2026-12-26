@@ -83,6 +83,7 @@ func (c change) apply(f form) (form, error) {
 		at := *f.ClosesAt
 		f.ClosesAt = &at
 	}
+	f.Teams, f.Sites = slices.Clone(f.Teams), slices.Clone(f.Sites)
 	if c.raw != nil && json.Unmarshal(c.raw, &f.settings) != nil {
 		return f, errNotOurs
 	}

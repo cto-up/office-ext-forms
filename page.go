@@ -197,6 +197,14 @@ type pageView struct {
 	// Request is what the page of a private link says of one.
 	Request *requestView
 
+	// Promise is who sees the answers, and Inside where members answer in Office.
+	Promise   string
+	Anonymous bool
+	Inside    string
+	// Frame is of a page in another site.
+	Frame   *frame
+	FrameJS template.JS
+
 	Nonce string
 	CSS   template.CSS
 	JS    template.JS
@@ -239,9 +247,9 @@ type drawing struct {
 	token   string
 	w       words
 
-	action, notice string
-	later          bool
-	saved          *linkView
+	action, notice, promise string
+	later                   bool
+	saved                   *linkView
 }
 
 func (d drawing) view() pageView {
@@ -250,7 +258,7 @@ func (d drawing) view() pageView {
 		title = d.w.Untitled
 	}
 	p := pageView{W: d.w, Title: title, Org: d.org, Logo: d.logo, Lang: d.form.lang, Heading: title, Intro: strings.TrimSpace(d.form.Intro), Form: true, Problem: d.problem, Token: d.token,
-		Action: d.action, Later: d.later, Saved: d.saved, Notice: d.notice}
+		Action: d.action, Later: d.later, Saved: d.saved, Notice: d.notice, Promise: d.promise, Anonymous: d.form.Anonymous}
 	for _, a := range d.asks {
 		q := viewOf(a, d.typed, d.form.lang, d.w)
 		q.Error = d.wrong[a.input]

@@ -19,6 +19,7 @@ export async function cards(page: Page) {
     need?: string;
     text: string;
     from: string;
+    who?: string[];
     files: string[];
   }[];
 }

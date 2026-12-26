@@ -37,13 +37,9 @@ func (s *service) linkFor(t sent) string { return privateStart + s.sign("link", 
 // linkTo is on this service's own address when Office did not say the organization's.
 func (o opened) linkTo(r *http.Request, token string) string {
 	if o.Public == "" {
-		return "https://" + r.Host + privatePath(o.in, token)
+		return "https://" + r.Host + link{in: o.in, id: token}.path()
 	}
 	return o.Public + token
-}
-
-func privatePath(in officeext.Installation, token string) string {
-	return link{in: in, id: token}.path()
 }
 
 // gone is the same for a link that is wrong, ended or erased.
@@ -52,13 +48,14 @@ func (s *service) gone(w http.ResponseWriter, r *http.Request) {
 	s.answer(w, r, http.StatusNotFound, messageView(words.GoneTitle, words.Gone, "", "", words))
 }
 
-func (s *service) private(w http.ResponseWriter, r *http.Request, in officeext.Installation, token, call string) {
-	p, err := s.db.link(r.Context(), in.ID, token)
+func (s *service) private(w http.ResponseWriter, r *http.Request, l link, call string) {
+	token := l.id
+	p, err := s.db.link(r.Context(), l.in.ID, token)
 	if errors.Is(err, errNoLink) {
 		s.gone(w, r)
 		return
 	}
-	l := link{in: in, id: p.form.ID, private: token}
+	l.id, l.private = p.form.ID, token
 	if err != nil {
 		s.log.Error("a private link was not read", "error", err)
 		s.later(w, r, opened{w: spoken(r.Header.Get("Accept-Language"))})
@@ -257,7 +254,7 @@ func (s *service) request(w http.ResponseWriter, r *http.Request, o opened, p pr
 		if page.Intro == "" {
 			page.Intro = o.w.Thanks
 		}
-		page.Again = link{in: o.in, id: o.ID}.path()
+		page.Again = o.path(o.ID)
 	}
 	if page.Problem == "" {
 		page.Title = page.Heading
@@ -313,7 +310,7 @@ func (s *service) reply(w http.ResponseWriter, r *http.Request, o opened, p priv
 			s.log.Warn("the card of a message waits", "office", codeOf(err), "error", err)
 		}
 	}
-	http.Redirect(w, r, privatePath(o.in, token)+"/replied", http.StatusSeeOther)
+	http.Redirect(w, r, o.path(token)+"/replied", http.StatusSeeOther)
 }
 
 // requestElement says on the card that somebody follows it.

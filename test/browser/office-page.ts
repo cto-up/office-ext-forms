@@ -46,13 +46,13 @@ const DARK = {
 };
 
 /** Opens the page Forms in a frame as Office's, on the service of the tests. */
-export async function openForms(page: Page, { person = "ana", locale = "en", path = "", dark = false, card = "" } = {}) {
+export async function openForms(page: Page, { person = "ana", locale = "en", path = "", dark = false, card = "", team = "", meeting = "" } = {}) {
   await page.exposeFunction("panel", async (card: string, ops?: unknown[]) =>
     (await page.request.post("/panel", { data: { person, card, ops: ops ?? [] } })).json()
   );
   await page.exposeFunction("ask", async (command: string, input: unknown) => {
     const res = await page.request.post("/run", {
-      data: { person, command, input: input ?? {} },
+      data: { person, team, meeting, command, input: input ?? {} },
     });
     return res.json();
   });
@@ -67,10 +67,12 @@ export async function openForms(page: Page, { person = "ana", locale = "en", pat
     target: "es2022",
   });
   const values = {
-    BUNDLE: readFileSync(at(`../../apps/${card ? "ctoup_forms_request" : "ctoup_forms_page"}/index.html`), "utf8"),
+    BUNDLE: readFileSync(at(`../../apps/${card ? "ctoup_forms_request" : meeting ? "ctoup_forms_meeting" : "ctoup_forms_page"}/index.html`), "utf8"),
     LOCALE: locale,
     PATH: path,
     CARD: card,
+    MEETING: meeting,
+    GUEST: person.startsWith("guest-"),
     IS_DARK: dark,
     VARS: dark ? DARK : VARS,
   };

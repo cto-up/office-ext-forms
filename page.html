@@ -1,5 +1,5 @@
 {{define "page"}}<!doctype html>
-<html lang="{{.W.Lang}}">
+<html lang="{{.W.Lang}}"{{if .Frame}} class="framed"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +10,7 @@
 <body>
 {{template "body" .}}
 {{if .Form}}<script nonce="{{.Nonce}}">{{.JS}}formPage(document);</script>{{end}}
+{{with .Frame}}<script nonce="{{$.Nonce}}">{{$.FrameJS}}framePage({{.Form}}, {{.Sites}});</script>{{end}}
 </body>
 </html>{{end}}
 
@@ -18,18 +19,18 @@
 <main>
 <h1{{if .Start}} tabindex="-1" autofocus{{end}}{{if and .Form (not .Request)}} lang="{{.Lang}}"{{end}}>{{.Heading}}</h1>
 {{if .Form}}{{with .Intro}}<p class="lines" lang="{{$.Lang}}">{{.}}</p>{{end}}
-{{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}{{with .Request}}{{template "request" .}}{{end}}
+{{with .Promise}}<p class="notice">{{.}}</p>{{end}}{{with .Notice}}<p class="notice" role="status">{{.}}</p>{{end}}{{with .Request}}{{template "request" .}}{{end}}
 <div class="problem" role="alert" data-problem{{if .Focus}} tabindex="-1" autofocus{{end}}{{if not .Problem}} hidden{{end}}>{{.Problem}}{{with .WithErrors}}<ul>{{range .}}<li><a href="#{{.First}}">{{.Label}}</a></li>{{end}}</ul>{{end}}</div>
 <form method="post" action="{{.Action}}" enctype="multipart/form-data" novalidate data-offline="{{.W.Offline}}" data-over="{{.W.Over}}" data-sending="{{.W.Sending}}" data-not-sent="{{.W.NotSent}}" data-size="{{.Size}}" data-large="{{.W.FileLarge}}" data-megabytes="{{.Megabytes}}" data-unit="{{.W.MB}}" data-many="{{.W.FilesMany}}" data-kind="{{.W.FileKind}}" data-empty="{{.W.FileEmpty}}" data-lang="{{.W.Lang}}" data-remove="{{.W.RemoveFile}}">
 {{range .Questions}}{{template "question" .}}{{end}}
 <div class="trap" aria-hidden="true"><label for="website">{{.W.Trap}}</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
-<input type="hidden" name="token" value="{{.Token}}">
+<input type="hidden" name="token" value="{{.Token}}">{{if .Anonymous}}<input type="hidden" name="seen" value="anonymous">{{end}}
 <button type="submit" data-send>{{if .Request}}{{.W.SendMessage}}{{else}}{{.W.Send}}{{end}}</button>
 <p class="hint" role="status" data-sent></p>
 {{if .Later}}{{template "later" .}}{{end}}</form>
 {{with .Request}}{{if not .Sent}}{{template "link" .Link}}{{end}}{{end}}{{with .Again}}<p><a href="{{.}}">{{$.W.Again}}</a></p>{{end}}
 {{else}}<p class="lines" lang="{{.Lang}}">{{.Text}}</p>
-{{with .Ask}}<p class="ask">{{.}}</p>{{end}}
+{{with .Ask}}<p class="ask">{{.}}</p>{{end}}{{with .Inside}}<p><a href="{{.}}">{{$.W.OpenInOffice}}</a></p>{{end}}
 {{with .Again}}<p><a href="{{.}}">{{$.W.Again}}</a></p>{{end}}{{end}}
 </main>
 {{if .Form}}<footer>{{.Privacy}}</footer>{{end}}

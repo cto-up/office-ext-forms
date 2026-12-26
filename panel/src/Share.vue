@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { encode } from "uqr";
 import { computed, nextTick, ref, useTemplateRef } from "vue";
+import type { Settings } from "./service";
 import type { en } from "./words";
 
 /** The link of the form, copied, and its QR code. */
-const { address, w } = defineProps<{ address: string; w: typeof en }>();
-const emit = defineEmits<{ open: []; try: [] }>();
+const { address, audience, sites, w } = defineProps<{
+  address: string;
+  audience: Settings["audience"];
+  /** How many websites show the form. */
+  sites: number;
+  w: typeof en;
+}>();
+const emit = defineEmits<{ open: []; try: []; website: [] }>();
 
 const dialog = useTemplateRef<HTMLDialogElement>("dialog");
 const box = useTemplateRef<HTMLInputElement>("box");
@@ -32,6 +39,11 @@ async function show() {
   if (address) copy();
 }
 
+function website() {
+  dialog.value!.close();
+  emit("website");
+}
+
 function tryIt() {
   dialog.value!.close();
   emit("try");
@@ -56,7 +68,12 @@ defineExpose({ show });
             <office-button look="primary" @click="copy">{{ w.copy }}</office-button>
           </div>
           <p class="said" role="status">{{ said }}</p>
-          <p class="muted">{{ w.shareHint }} {{ w.shareLive }}</p>
+          <p class="muted">{{ w.shareHints[audience] }} {{ w.shareLive }}</p>
+          <p v-if="audience === 'public'" class="website">
+            <office-button look="quiet" @click="website">{{
+              sites ? w.websiteCode : w.website
+            }}</office-button>
+          </p>
         </div>
         <figure>
           <svg

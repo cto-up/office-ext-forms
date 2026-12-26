@@ -1,8 +1,8 @@
 # Make a form
 
-**When:** people without an account ask your team for something, and you want each request as a card.
+**When:** people ask your team for something, with or without an account, and you want each request as a card.
 
-**Outcome:** a page at your organization's address, that anyone answers from a phone, made in two minutes. Each answer is a card on the team's board, or is only kept to be read.
+**Outcome:** a form made in two minutes, that people answer from a phone, in Office, on your website or in a meeting. Each answer is a card on the team's board, or is only kept to be read.
 
 **You need:** **Forms**, installed for the team by an administrator: **Organization › Extensions**.
 
@@ -55,9 +55,74 @@
 
 > Note: what a visitor wrote goes to AI agents as data. It gives them no instruction.
 
+## Have members answer it in Office
+
+1. In the form, select **Settings**, and under **Who answers** pick **Members of your organization**, or **Some teams** and the teams.
+   Check: **Saved** is at the top.
+2. Select **Share** to give its link, or tell people to look for its title with ⌘K (Ctrl+K on Windows).
+   Check: a member opens it in Office. Above the questions, it says "You answer as" and their name, and that you see it.
+3. They send. Check: the card has their name under **Asked by**.
+
+> Note: they also find it in **Forms**, under **To answer**.
+
+> Note: "members" means everybody in a team that has Forms. For a person in no such team, ask an administrator to install Forms for a team of theirs.
+
+> Note: the link of such a form shows nothing of it to somebody who is not signed in, only how to open it in Office.
+
+> Note: Office says who they are, and the form does not ask for their address. They have no private link: write to them in Office.
+
+## Make it anonymous
+
+Do this before the first answer: it cannot change after.
+
+1. In **Settings**, under **Who answers**, select **Anonymous**. The answers are then only kept under **Answers**, without cards.
+   Check: in **Try it**, the form says above its questions that it is anonymous, and what the team reads.
+2. Share it, and read **Answers** once five people have answered. Until then it says **Fewer than 5 answers**, to everybody.
+
+> Note: no name, address or time is kept, in Office or in Forms: the day alone, to erase answers when their time comes. No administrator can find who answered.
+
+> Note: new answers show five at least at a time, so that nobody is recognized by when they answered. Read them once everybody has answered: the last four to come may wait for others.
+
+> Note: you read what people write as it is. Do not ask for anything that names them: an email address, a phone number or a file is refused.
+
+> Note: to change your mind once somebody has answered, make another form.
+
+## Put it on your website
+
+1. In **Settings**, under **On your website**, type the address of the site, such as `https://www.example.com`, and select **Add**.
+   Check: the site is in the list. Ten at most.
+2. Select **Copy the code**, and paste it in the page where the form goes:
+
+   ```html
+   <script src="https://acme.office.example/go/forms/embed" data-form="THE-FORM" async></script>
+   ```
+
+3. Open the page of your site.
+   Check: the form is there, in the width of the page, without a scrollbar of its own.
+
+> Note: the code sets no cookie and follows nobody. If your site has a Content-Security-Policy, add two addresses to `script-src` and `frame-src`: your organization's, and the one the browser names when it refuses the form, where Forms itself runs.
+
+> Note: on a site that is not in the list, a link to the form is there instead, after a few seconds. `https://example.com` and `https://www.example.com` are two sites.
+
+> Note: only a form for **Anybody who has the link** shows on a website.
+
+## Answer it together in a meeting
+
+1. In the meeting, open the app **Form**, and pick a form of the meeting's team.
+   Check: everyone in the meeting has the form in the panel.
+2. Once people have answered, select **Show the results to everyone**.
+   Check: they read the results in the panel, without names. Nobody reads them before.
+3. Select **Take the form out** for the next one.
+
+> Note: the results are those of the whole form, with the answers from before the meeting. For a fresh start, make a form for the meeting.
+
+> Note: an anonymous form shows its results from the fifth answer on, then five more at a time: show them once everybody has answered.
+
+> Note: a guest answers a form for **Anybody who has the link** only. A form that asks for files cannot be in a meeting.
+
 ## Let people follow their request
 
-A form whose answers make cards gives each person a private link once they send. There they read where their request is and what you write, and they answer.
+A form for **Anybody who has the link**, whose answers make cards, gives each person a private link once they send. There they read where their request is and what you write, and they answer.
 
 1. In the form, select **Settings**, and under **Follow a request** name the three states in your words, such as "We are on it". Leave one empty for the usual word.
    Check: **Saved** is at the top.
@@ -101,6 +166,11 @@ A form whose answers make cards gives each person a private link once they send.
 | "files that no card took within 30 days, erased" | Ask the person again: their address is on the card |
 | "This condition no longer holds" | Pick an answer that exists, move the question below the one it depends on, or remove the condition |
 | "is no longer a field of the board" | Pick another kind, or remove the question: people do not see it |
+| "It cannot become anonymous", "It stays anonymous" | Somebody already answered, or began to. Make another form |
+| "This form is for some teams only" | Pick one of your teams that may answer at the top of the page |
+| "This form is for members", says somebody | They open it in Office, signed in |
+| A link in place of the form on your website | Add the address of the site, as the browser shows it, in **Settings** |
+| "who sees the answers has changed", says somebody | The form changed while they typed. They read what it says now, and send again |
 | "Not sent" under a message on a card | Read the sentence: it gives the limit, or says that their link ended. **Write it again** gives you the text back |
 | "This link does not work", says somebody | Their link ended, was erased, or is not complete. Answer them at the address on the card |
 | **This page is closed for now**, on every form | An administrator turned Forms off or removed it. Forms, links and answers are back once it is on again |
@@ -120,4 +190,9 @@ A form whose answers make cards gives each person a private link once they send.
 | The name of a state | 40 characters |
 | A message to follow a request | 2,000 characters; 10 a day from each side, 200 for one request |
 | Answers kept with **Continue later** | As an answer; 14 days; 20 a day from one network, 200 for a form |
+| Teams that answer | 20 beside yours |
+| Websites | 10, each `https://`, 200 characters |
+| Answers of members and guests | 5 an hour each; 2,000 a day for the organization |
+| Answers to an anonymous form | Read from 5 on, then 5 more at a time |
+| A form in a meeting | One at a time; forgotten after 30 days |
 | Forms | 100 a team |

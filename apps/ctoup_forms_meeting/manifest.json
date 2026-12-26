@@ -1,0 +1,23 @@
+{
+  "key": "ctoup_forms_meeting",
+  "version": "1.0.0",
+  "name": { "en": "Form", "fr": "Formulaire" },
+  "description": {
+    "en": "Everyone in the meeting answers a form of the team, then reads the results together.",
+    "fr": "Tous ceux qui sont dans la réunion répondent à un formulaire de l'équipe, puis lisent les résultats ensemble."
+  },
+  "icon": "list-checks",
+  "surfaces": ["meeting_panel"],
+  "elements": {
+    "signal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "at"],
+      "properties": { "type": { "const": "signal" }, "at": { "type": "string", "maxLength": 40 } }
+    }
+  },
+  "permissions": ["state", "run"],
+  "guests": "edit",
+  "starters": [{ "key": "blank", "name": { "en": "Form", "fr": "Formulaire" }, "elements": {} }],
+  "maxBytes": 1024
+}

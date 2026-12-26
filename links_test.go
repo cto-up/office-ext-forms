@@ -243,7 +243,7 @@ func TestALinkThatDoesNotWorkSaysOneThing(t *testing.T) {
 
 	token, card := r.ask(id)
 	r.writes(ana, card, "m1", "Hello")
-	r.run("ctoup_forms_erase", map[string]any{"email": strings.ToUpper(lea)})
+	r.run("ctoup_forms_delete", map[string]any{"email": strings.ToUpper(lea)})
 	same("one that was erased", token)
 	if n := r.count(`SELECT count(*) FROM {prefix}_links`) + r.count(`SELECT count(*) FROM {prefix}_messages`); n != 0 {
 		t.Error("what was written is still kept")
@@ -401,7 +401,7 @@ func TestADraftHasLimits(t *testing.T) {
 		t.Error("a draft is kept over 14 days")
 	}
 	mine := later(url.Values{"q-a": {"x"}, inputEmail: {lea}}).privateIn(t)
-	r.run("ctoup_forms_erase", map[string]any{"email": lea})
+	r.run("ctoup_forms_delete", map[string]any{"email": lea})
 	r.gone(mine)
 	r.run("ctoup_forms_save", typedChange(map[string]any{"id": id, "closesAt": "2026-01-01T00:00:00Z"}))
 	if got := r.visit("POST", "/"+id, url.Values{"q-a": {"x"}, inputLater: {"1"}}); got.Code != http.StatusGone {

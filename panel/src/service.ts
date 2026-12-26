@@ -71,6 +71,12 @@ export interface Settings {
   received: string;
   handled: string;
   done: string;
+  audience: "public" | "members" | "teams";
+  /** Those that answer beside the form's own, by id. */
+  teams: string[];
+  anonymous: boolean;
+  /** The websites that show it, as origins. */
+  sites: string[];
 }
 export type Keep = "30_days" | "1_year" | "until_erased";
 
@@ -91,7 +97,7 @@ export interface Field {
   choices: Choice[] | null;
 }
 
-export type Reason = "email" | "network" | "day" | "robot" | "file" | "room" | "closed";
+export type Reason = "email" | "network" | "person" | "day" | "robot" | "file" | "room" | "closed";
 
 export interface Counts {
   answers: number;
@@ -101,6 +107,9 @@ export interface Counts {
   /** Answers whose card has not all their files yet. */
   files: number;
   refused: Partial<Record<Reason, number>>;
+  /** An anonymous form has too few to show, and does not say how many. */
+  few?: boolean;
+  full?: boolean;
 }
 
 export type Limit =
@@ -124,7 +133,11 @@ export type Limit =
   | "closing"
   | "contact"
   | "maxAnswers"
-  | "address";
+  | "address"
+  | "teams"
+  | "sites"
+  | "site"
+  | "group";
 
 /** What the public page adds to the author's words. */
 export type PageWord =
@@ -160,9 +173,17 @@ export interface OpenForm {
   limits: Record<Limit, number>;
   words: Record<PageWord, string>;
   fileKinds: Record<string, string>;
+  /** Those of this person that have Forms, and the form's own. */
+  teams: { id: string; name: string }[];
+  team: string;
 }
 
 export type SavedForm = Pick<OpenForm, "form" | "address">;
+
+export interface ToAnswer {
+  id: string;
+  title: string;
+}
 
 export type Listed = { id: string; title: string; closed: boolean } & Counts;
 
@@ -193,6 +214,7 @@ export interface Summary {
   counts: Counts;
   summed: number;
   questions: Block[];
+  anonymous?: boolean;
 }
 
 export interface Shown {
@@ -202,10 +224,11 @@ export interface Shown {
 
 export interface Answered {
   id: string;
-  at: string;
+  /** Not said of an anonymous one. */
+  at?: string;
   form: { id: string; title: string };
   card?: { url: string; state?: string; done?: boolean; gone?: boolean };
-  quoted: { email: string; values: Shown[] };
+  quoted: { email: string; name?: string; values: Shown[] };
 }
 
 export interface SomeAnswers {
@@ -227,6 +250,11 @@ export interface Tried {
   card?: TestCard;
   /** What a form without cards would keep. */
   answer?: Shown[];
+  /** A member's answer is kept. */
+  sent?: boolean;
+  edit?: boolean;
+  /** Nobody answers it inside Office. */
+  public?: boolean;
 }
 
 export interface AppFile {
@@ -258,9 +286,9 @@ export const refusedIn = ({ refused }: Counts) =>
   Object.values(refused).reduce((sum, n) => sum + n, 0);
 
 /** Whether it takes no more answers, as the service says it. */
-export const isClosed = (f: Form, { answers }: Counts) =>
+export const isClosed = (f: Form, { answers, full }: Counts) =>
   (!!f.closesAt && Date.parse(f.closesAt) <= Date.now()) ||
-  (f.maxAnswers > 0 && answers >= f.maxAnswers);
+  (f.maxAnswers > 0 && (f.anonymous ? !!full : answers >= f.maxAnswers));
 
 /** In characters, as the service counts. */
 export const lengthOf = (s: string) => [...s].length;
@@ -309,5 +337,9 @@ export const blank = (more: Partial<Form> = {}): Form => ({
   received: "",
   handled: "",
   done: "",
+  audience: "public",
+  teams: [],
+  anonymous: false,
+  sites: [],
   ...more,
 });

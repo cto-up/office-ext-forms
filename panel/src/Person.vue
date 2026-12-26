@@ -47,7 +47,7 @@ async function erase() {
   problem.value = "";
   try {
     const out = await app.run<{ erased: number; cards: string[] }>(
-      "ctoup_forms_erase",
+      "ctoup_forms_delete",
       { email: of.value }
     );
     list.value = [];

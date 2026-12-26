@@ -42,6 +42,10 @@ const (
 	// inputLater keeps the answers for later, under the link of inputDraft if any.
 	inputLater = "later"
 	inputDraft = "draft"
+	// inputSeen is what the page said about who sees the answers, seenAnonymous
+	// or nothing.
+	inputSeen     = "seen"
+	seenAnonymous = "anonymous"
 )
 
 // value is what somebody answered to one question.
@@ -70,7 +74,11 @@ type pick struct {
 }
 
 type answer struct {
-	Email  string  `json:"email"`
+	Email string `json:"email"`
+	// Person is who answered inside Office, by the id Office gives, and Name
+	// theirs. Both are empty for a stranger.
+	Person string  `json:"person,omitempty"`
+	Name   string  `json:"name,omitempty"`
 	Values []value `json:"values"`
 	// files are those to join to the card.
 	files []string

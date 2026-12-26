@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../panel/src/App.vue";
 import { apply, type Change } from "../panel/src/change";
 import { forgetChanges } from "../panel/src/draft";
-import { question, type Form, type OpenForm, type Question } from "../panel/src/service";
+import { blank, question, type Form, type OpenForm, type Question } from "../panel/src/service";
 import { en, fr } from "../panel/src/words";
 
 defineParts(OfficeButton, OfficeField, OfficeList, OfficeMenu, OfficeToast);
@@ -26,13 +26,15 @@ const need = { id: "need", kind: "long", label: "Need", required: true } as Part
 
 const opened = (more: Partial<OpenForm> = {}, form: object = {}) =>
   ({
-    form: { id: "f1", version: 1, title: "Ask", intro: "", thanks: "", questions: [need], ...form },
+    form: blank({ id: "f1", version: 1, title: "Ask", questions: [need as Question], ...form }),
     address: "https://acme.office.example/go/forms/f1",
     fields: [{ key: "budget", label: "Budget", kind: "number", choices: null }],
     org: "Acme",
     logo: "",
     counts: { answers: 0, kept: 0, waiting: 0, files: 0, refused: {} },
-    limits: { title: 100, intro: 1000, thanks: 500, questions: 100, label: 200, help: 500, choices: 50, choice: 200, rows: 20, columns: 10, end: 40, scale: 10, files: 5, fileMegabytes: 25, rules: 10, ruleValue: 200 },
+    limits: { title: 100, intro: 1000, thanks: 500, questions: 100, label: 200, help: 500, choices: 50, choice: 200, rows: 20, columns: 10, end: 40, scale: 10, files: 5, fileMegabytes: 25, rules: 10, ruleValue: 200, teams: 20, sites: 2, site: 200, group: 5 },
+    teams: [{ id: "t1", name: "Garden" }, { id: "t2", name: "Sales" }],
+    team: "t1",
     words: { optional: "optional", send: "Send", email: "Your email address", oneFile: "1 file of %s MB: %s", manyFiles: "%d files of %s MB: %s" },
     fileKinds: { image: "images", pdf: "PDF", document: "documents", sheet: "sheets", zip: "ZIP" },
     ...more,
@@ -99,7 +101,7 @@ async function press(name: string) {
 async function type(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) {
   el.focus();
   el.value = value;
-  el.dispatchEvent(new Event(el.localName === "select" ? "change" : "input", { bubbles: true }));
+  el.dispatchEvent(new Event(el.localName === "select" ? "change" : "input", { bubbles: true, composed: true }));
   await flushPromises();
 }
 
@@ -109,7 +111,7 @@ beforeEach(() => {
   refresh = [];
   changes = [];
   theirs = opened();
-  commands = { ctoup_forms_open: () => theirs, ctoup_forms_list: () => ({ forms: [] }), ctoup_forms_save: save };
+  commands = { ctoup_forms_open: () => theirs, ctoup_forms_list: () => ({ forms: [], toAnswer: [] }), ctoup_forms_save: save };
 });
 afterEach(() => {
   page.unmount();
@@ -293,11 +295,13 @@ const publicPage = (questions: string) =>
 test("trying a form saves it first, and shows the card", async () => {
   const asked: string[] = [];
   commands.ctoup_forms_save = (input) => (asked.push("save"), save(input));
-  commands.ctoup_forms_page = () => (
+  const open = commands.ctoup_forms_open;
+  commands.ctoup_forms_open = (input) => input.view !== "try" ? open(input) : (
     asked.push("page"), { page: publicPage('<label for="q">Need</label><textarea id="q" name="q-need"></textarea>') }
   );
-  commands.ctoup_forms_try = (input) => {
+  commands.ctoup_forms_send = (input) => {
     asked.push("try");
+    expect(input.test).toBe(true);
     expect(JSON.parse(input.answers)).toEqual({ "q-need": ["Trees"] });
     return { page: '<div class="sheet"><h1>Sent</h1></div>', card: { id: "c1", url: "u", title: "Test: New", tag: "Test", values: [{ label: "From", text: "a@b.co" }] } };
   };
@@ -308,7 +312,7 @@ test("trying a form saves it first, and shows the card", async () => {
   await press("Send");
   expect(asked).toEqual(["save", "page", "try"]);
   expect(text()).toContain("Test: New");
-  commands.ctoup_forms_delete_test = () => {
+  commands.ctoup_forms_delete = () => {
     throw Object.assign(new Error("no"), { code: "cancelled" });
   };
   await press(en.deleteCard);
@@ -367,4 +371,91 @@ test("a question of files has kinds and a number, within those of an answer", as
   expect(theirs.form.questions[1]).toMatchObject({ kind: "file", accept: ["image", "pdf", "document", "sheet"] });
   const most = all<HTMLSelectElement>(".fields select")[0];
   expect([...most.options].map((o) => o.value)).toEqual(["1", "2"]);
+});
+
+test("a website is kept by the start of its address, once, and its code is there to copy", async () => {
+  await show("f1/settings");
+  const site = () => all<HTMLInputElement>("#site")[0];
+  for (const bad of ["", "http://example.com", "not a site"]) {
+    await type(site(), bad);
+    await press(en.addSite);
+    expect(alerts()).toContain(en.siteWrong);
+    expect(site().value).toBe(bad);
+  }
+  await type(site(), "https://www.Example.com/contact?a=1");
+  await press(en.addSite);
+  expect(alerts()).not.toContain(en.siteWrong);
+  await type(site(), "www.example.com");
+  await press(en.addSite);
+  expect(alerts()).toContain(en.siteThere);
+  await wait(5000);
+  expect(theirs.form.sites).toEqual(["https://www.example.com"]);
+  expect(all<HTMLTextAreaElement>("#site-code")[0].value).toBe('<script src="https://acme.office.example/go/forms/embed" data-form="f1" async></script>');
+  await type(site(), "shop.example.com");
+  await press(en.addSite);
+  expect(all("#site")).toHaveLength(0);
+  expect(text()).toContain(en.sitesFull(2));
+  await press(en.removeSite("https://www.example.com"));
+  await wait(5000);
+  expect(theirs.form.sites).toEqual(["https://shop.example.com"]);
+});
+
+test("a form is for some teams, and anonymous without cards", async () => {
+  await show("f1/settings");
+  const pick = async (css: string) => {
+    all<HTMLInputElement>(css)[0].click();
+    await flushPromises();
+  };
+  await pick('input[value="teams"]');
+  expect(text()).toContain("Sales");
+  expect(text()).not.toContain("Garden");
+  expect(text()).not.toContain(en.onWebsiteMore);
+  await pick('input[value="t2"]');
+  await pick(".apart input");
+  await wait(5000);
+  expect(theirs.form).toMatchObject({ audience: "teams", teams: ["t2"], anonymous: true, destination: "answers" });
+  expect(all<HTMLInputElement>('input[value="cards"]')[0].disabled).toBe(true);
+});
+
+test("a member answers a form in the page Forms", async () => {
+  const sheet = publicPage('<label for="q">Need</label><textarea id="q" name="q-need"></textarea>');
+  let answer: unknown = { page: sheet };
+  commands.ctoup_forms_list = () => ({ forms: [], toAnswer: [{ id: "f9", title: "Holidays" }] });
+  commands.ctoup_forms_open = (input) => (expect(input).toEqual({ id: "f9", view: "answer" }), answer);
+  const office = await show("answer/f9");
+  expect(all("[name=q-need]")).toHaveLength(1);
+  await type(all<HTMLTextAreaElement>("[name=q-need]")[0], "August");
+  expect(office.setUnsaved).toHaveBeenLastCalledWith(true);
+
+  commands.ctoup_forms_send = () => {
+    throw new Error("Office does not answer.");
+  };
+  await press("Send");
+  expect(all("[data-problem]")[0].textContent).toContain("Office does not answer.");
+  expect(all<HTMLTextAreaElement>("[name=q-need]")[0].value).toBe("August");
+  commands.ctoup_forms_send = (input) => (
+    expect(input).toEqual({ id: "f9", answers: JSON.stringify({ "q-need": ["August"] }) }),
+    { sent: true, page: '<div class="sheet"><h1>Sent</h1></div>' }
+  );
+  await press("Send");
+  expect(office.setUnsaved).toHaveBeenLastCalledWith(false);
+  expect(text()).toContain(en.sendAnother);
+  await press(en.back);
+  expect(office.navigate).toHaveBeenLastCalledWith("");
+  expect(page.text()).toContain(en.toAnswer);
+
+  page.unmount();
+  answer = { page: "", public: true, edit: true };
+  const again = await show("answer/f9");
+  expect(again.navigate).toHaveBeenLastCalledWith("f9");
+});
+
+test("too few answers to an anonymous form are said, not counted", async () => {
+  const counts = { answers: 0, kept: 0, waiting: 0, files: 0, refused: {}, few: true };
+  theirs = opened({ counts }, { anonymous: true, destination: "answers" });
+  commands.ctoup_forms_answers = (input) => (input.view === "summary" ? { counts, summed: 0, questions: [], anonymous: true } : { answers: [] });
+  await show("f1/answers");
+  expect(text()).toContain(en.fewAnswersMore);
+  expect(text()).not.toContain(`${en.answersOf} (`);
+  expect(text()).not.toContain(en.noAnswers);
 });

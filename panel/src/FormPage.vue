@@ -33,7 +33,7 @@ const { about } = draft;
 const refused = computed(() => refusedIn(about.counts));
 const parts = computed(() => [
   ["", w.questions],
-  ["answers", `${w.answersOf} (${about.counts.answers})`],
+  ["answers", about.counts.few ? w.answersOf : `${w.answersOf} (${about.counts.answers})`],
   ["settings", w.settings],
 ]);
 const reasons = computed(() =>
@@ -82,7 +82,7 @@ async function tryIt() {
 
 async function askDelete() {
   await draft.refresh();
-  if (about.counts.kept) deleting.value = true;
+  if (about.counts.kept || about.counts.few) deleting.value = true;
   else await deleteForm();
 }
 
@@ -142,7 +142,7 @@ onUnmounted(app.onRefresh(() => void draft.refresh()));
     </nav>
     <div class="notes">
       <div v-if="deleting" class="note wrong" role="alert">
-        <p>{{ w.deleteKept(about.counts.kept) }}</p>
+        <p>{{ about.counts.few ? w.deleteFew : w.deleteKept(about.counts.kept) }}</p>
         <div class="row wrap">
           <office-button look="delete" @click="deleteForm">{{
             w.delete
@@ -203,6 +203,9 @@ onUnmounted(app.onRefresh(() => void draft.refresh()));
     <Share
       ref="share"
       :address="about.address ?? ''"
+      :audience="draft.mine.audience"
+      :sites="draft.mine.sites.length"
+      @website="show('settings')"
       :w
       @try="trying || tryIt()"
       @open="app.openLink(about.address!).catch(() => {})"

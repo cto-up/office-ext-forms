@@ -2,6 +2,7 @@
 import { inject, ref, useTemplateRef } from "vue";
 import { counted } from "./draft";
 import Preview from "./Preview.vue";
+import { sending } from "./sending";
 import type { Office, Shown, TestCard, Tried } from "./service";
 import type { en } from "./words";
 
@@ -23,6 +24,7 @@ const busy = ref(false);
 const problem = ref("");
 const result = useTemplateRef<HTMLElement>("result");
 const refusal = (e: unknown) => (e as Error).message || w.failed;
+const { send: sendIt, pick } = sending(app, id, true);
 
 async function start() {
   card.value = undefined;
@@ -31,7 +33,7 @@ async function start() {
   problem.value = "";
   page.value = "";
   try {
-    page.value = (await app.run<Tried>("ctoup_forms_page", { id })).page;
+    page.value = (await app.run<Tried>("ctoup_forms_open", { id, view: "try" })).page;
   } catch (e) {
     problem.value = refusal(e);
   }
@@ -42,14 +44,7 @@ async function send(body: FormData) {
   problem.value = "";
   counted();
   try {
-    const answers: Record<string, string[]> = {};
-    for (const [name, value] of body) (answers[name] ??= []).push(String(value));
-    const files = Object.values(answers).flat().filter((v) => picked.has(v));
-    const t = await app.run<Tried>("ctoup_forms_try", {
-      id,
-      answers: JSON.stringify(answers),
-      ...(files.length ? { files } : {}),
-    });
+    const t = await sendIt(body);
     card.value = t.card;
     kept.value = t.answer;
     sent.value = !!(t.card || t.answer);
@@ -63,17 +58,10 @@ async function send(body: FormData) {
   }
 }
 
-const picked = new Set<string>();
-async function pick(max: number) {
-  const files = await app.pickFiles({ max }).catch(() => []);
-  for (const f of files) picked.add(f.id);
-  return files;
-}
-
 async function deleteCard() {
   counted();
   try {
-    await app.run("ctoup_forms_delete_test", { card: card.value!.id });
+    await app.run("ctoup_forms_delete", { card: card.value!.id });
     card.value = undefined;
     say(w.cardDeleted);
   } catch (e) {
@@ -126,7 +114,7 @@ void start();
       <office-button v-if="sent" @click="start">{{ w.tryAgain }}</office-button>
     </aside>
     <main>
-      <Preview v-if="page" :page :send :pick />
+      <Preview v-if="page" :page :send :pick begin />
       <p v-else-if="!problem" class="start muted" role="status">{{ w.loading }}</p>
     </main>
   </div>

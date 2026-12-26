@@ -226,6 +226,7 @@ var fieldAs = map[string]string{kindText: askLong, kindNumber: askNumber, kindDa
 
 // asks are the questions that are ready, with the board as it is now. One of
 // them asks for the address to answer: the author's, or ours at the end.
+// An anonymous form asks for none.
 func (f form) asks(fields []field, w words) []ask {
 	var out []ask
 	reply := false
@@ -277,7 +278,7 @@ func (f form) asks(fields []field, w words) []ask {
 		}
 		out = append(out, a)
 	}
-	if !reply {
+	if !reply && !f.Anonymous {
 		out = append(out, ask{question: question{ID: inputEmail, Label: w.Email, Help: w.EmailHint, Required: true, Reply: true}, as: askEmail, input: inputEmail, most: maxAddress, ours: true})
 	}
 	return out

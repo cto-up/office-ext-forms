@@ -2,6 +2,7 @@
 import type { OfficeToast } from "office-app-sdk/parts";
 import { computed, onUnmounted, provide, ref, shallowReactive, useTemplateRef, watch } from "vue";
 import { draftOf, type Draft } from "./draft";
+import Fill from "./Fill.vue";
 import FormList from "./FormList.vue";
 import FormPage from "./FormPage.vue";
 import NewForm from "./NewForm.vue";
@@ -14,6 +15,7 @@ const w = wordsIn(app.context.locale);
 const lang = isFrench(app.context.locale) ? 1 : 0;
 const NEW = "new";
 const PERSON = "person";
+const ANSWER = "answer";
 
 const at = ref(app.context.page?.path ?? "");
 /** The form of the address, and what of it is shown. */
@@ -81,7 +83,7 @@ watch(
     leave();
     begun = undefined;
     failed.value = "";
-    if (!form || form === NEW || form === PERSON) return;
+    if (!form || form === NEW || form === PERSON || form === ANSWER) return;
     const known = [...drafts].find((d) => d.mine.id === form);
     fresh.value = false;
     if (known) here.value = known;
@@ -112,7 +114,16 @@ provide("say", (sentence: string, undo?: () => void) =>
 </script>
 
 <template>
-  <FormList v-if="!at" :app :w :unsaved @open="go" @make="go(NEW)" @person="go(PERSON)" />
+  <FormList v-if="!at" :app :w :unsaved @open="go" @make="go(NEW)" @person="go(PERSON)" @answer="go(`${ANSWER}/${$event}`)" />
+  <Fill
+    v-else-if="id === ANSWER"
+    :id="part"
+    :key="part"
+    :app
+    :w
+    @back="go('')"
+    @edit="go(part)"
+  />
   <Person v-else-if="at === PERSON" :app :w @back="go('')" />
   <FormPage
     v-else-if="here"

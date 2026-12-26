@@ -241,7 +241,7 @@ func TestAFormClosesByItself(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 	// Erasing answers does not open it.
-	r.run("ctoup_forms_erase", map[string]any{"email": "a@example.com"})
+	r.run("ctoup_forms_delete", map[string]any{"email": "a@example.com"})
 	if got := r.visit("GET", "/"+id, nil); got.Code != http.StatusGone {
 		t.Error(got.Code)
 	}
@@ -363,13 +363,13 @@ func TestAnswersAreErased(t *testing.T) {
 	if got := r.read(map[string]any{"email": " Lea@Example.com "}); len(got.Answers) != 3 || got.Total != 3 || got.Answers[0].Form.ID != id {
 		t.Fatalf("%+v", got)
 	}
-	if run := r.in.RunOnPage(ana, "team-2", "ctoup_forms_erase", map[string]any{"email": lea}); kept(id) != 1 {
+	if run := r.in.RunOnPage(ana, "team-2", "ctoup_forms_delete", map[string]any{"email": lea}); kept(id) != 1 {
 		t.Error("another team erased", run.Data())
 	}
 	out := dataOf[struct {
 		Erased int
 		Cards  []string
-	}](t, r.run("ctoup_forms_erase", map[string]any{"email": lea}))
+	}](t, r.run("ctoup_forms_delete", map[string]any{"email": lea}))
 	if out.Erased != 3 || len(out.Cards) != 2 || len(r.read(map[string]any{"email": lea}).Answers) != 0 {
 		t.Errorf("%+v", out)
 	}
@@ -382,7 +382,7 @@ func TestAnswersAreErased(t *testing.T) {
 	}
 	run := r.run("ctoup_forms_answers", map[string]any{"email": over})
 	has(t, "an address over the limit", run.Sentence(), "255 characters", "254", "Take off 1")
-	has(t, "no address", r.run("ctoup_forms_erase", map[string]any{"email": "lea"}).Sentence(), "full email address")
+	has(t, "no address", r.run("ctoup_forms_delete", map[string]any{"email": "lea"}).Sentence(), "full email address")
 }
 
 func TestExport(t *testing.T) {
@@ -479,7 +479,7 @@ func TestAnExportHasALimit(t *testing.T) {
 func TestTryAFormWithoutCards(t *testing.T) {
 	r := newRig(t)
 	id := r.survey(nil, question{ID: "say", Kind: askShort, Label: "Say"})
-	got := dataOf[tried](t, r.run("ctoup_forms_try", map[string]any{"id": id, "answers": string(must1(json.Marshal(url.Values{"q-say": {"Hello"}, inputEmail: {lea}})))}))
+	got := dataOf[tried](t, r.run("ctoup_forms_send", map[string]any{"test": true, "id": id, "answers": string(must1(json.Marshal(url.Values{"q-say": {"Hello"}, inputEmail: {lea}})))}))
 	if got.Card != nil || !slices.Contains(got.Answer, shown{"Say", "Hello"}) || len(r.office.Cards()) != 0 {
 		t.Errorf("%+v", got)
 	}

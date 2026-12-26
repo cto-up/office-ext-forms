@@ -65,6 +65,7 @@
 | --- | --- |
 | Fewer answers added up than came | Nothing: the others were erased, or came before Forms kept answers. Their cards have what was said |
 | **Not on the board** | Somebody deleted the card. The answer is still here |
+| **Fewer than 5 answers** | The form is anonymous: wait for the fifth. See [Make it anonymous](make-a-form.md#make-it-anonymous) |
 | An answer without the state of its card | Try again in a minute: Office did not say it, or the card is on its way |
 | "sent after the form closed" | Nothing: each person was told that it is closed |
 

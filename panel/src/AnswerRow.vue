@@ -16,7 +16,7 @@ const when = computed(() =>
   new Intl.DateTimeFormat(app.context.locale, {
     dateStyle: "medium",
     timeStyle: "short",
-  }).format(new Date(a.at))
+  }).format(new Date(a.at!))
 );
 const state = computed(() =>
   a.card?.gone ? w.cardGone : a.card?.state
@@ -27,13 +27,14 @@ const state = computed(() =>
   <details class="answer">
     <summary>
       <b class="grow">{{
-        titled ? a.form.title || w.untitled : a.quoted.email
+        titled ? a.form.title || w.untitled : a.quoted.name || a.quoted.email || (a.at ? w.aMember : w.anAnswer)
       }}</b>
       <span v-if="state" class="state-of" :class="{ done: a.card?.done }">{{
         state
       }}</span>
-      <time class="muted" :datetime="a.at">{{ when }}</time>
+      <time v-if="a.at" class="muted" :datetime="a.at">{{ when }}</time>
     </summary>
+    <p v-if="a.quoted.name && a.quoted.email" class="muted">{{ a.quoted.email }}</p>
     <dl>
       <template v-for="(v, i) in a.quoted.values" :key="i">
         <dt>{{ v.label }}</dt>

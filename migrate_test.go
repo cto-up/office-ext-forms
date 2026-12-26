@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/url"
+	"reflect"
 	"testing"
 
 	officeext "github.com/cto-up/office-ext-go"
@@ -10,9 +11,9 @@ import (
 
 // A service that already has forms and answers goes on with them, whichever
 // version it is: 2 is the one before files, 3 the one before kept answers, 4 the
-// one before private links.
+// one before private links, 5 the one before audiences.
 func TestADatabaseOfAVersionBefore(t *testing.T) {
-	for _, version := range []int{2, 3, 4} {
+	for _, version := range []int{2, 3, 4, 5} {
 		t.Run(itoa(version), func(t *testing.T) { goesOnFrom(t, version) })
 	}
 }
@@ -50,7 +51,7 @@ func goesOnFrom(t *testing.T, version int) {
 		t.Errorf("%+v", open)
 	}
 	// What came before is on its card only; it counts, and the form says so.
-	if open.Counts.Kept != 1 || open.Form.settings != usual {
+	if open.Counts.Kept != 1 || !reflect.DeepEqual(open.Form.settings, usual) {
 		t.Errorf("%+v", open)
 	}
 	read := dataOf[summed](t, r.run("ctoup_forms_answers", map[string]any{"id": "OLD", "view": viewSummary}))

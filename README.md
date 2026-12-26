@@ -1,8 +1,14 @@
 # Forms
 
-The extension `com.ctoup.forms` of Office: people without an account answer a public form. Each answer is a card on the board of a team, or only kept to be read, and the page adds them up. Whoever asked follows their request by a private link, and the team writes to them from the card (the app `ctoup_forms_request`). A question fills a field of the board, or is one of the form's own, and its answer is then in the description of the card.
+The extension `com.ctoup.forms` of Office: people answer a form, on a public page, on a website, in Office or in a meeting. Each answer is a card on the board of a team, or only kept to be read, and the page adds them up. Whoever asked follows their request by a private link, and the team writes to them from the card (the app `ctoup_forms_request`). A question fills a field of the board, or is one of the form's own, and its answer is then in the description of the card.
 
 To use it: [Make a form](docs/make-a-form.md), then [Read the answers of a form](docs/read-the-answers-of-a-form.md).
+
+| Who answers | Where | Who they are |
+| --- | --- | --- |
+| Anybody | The public page, and in a frame of the websites its author listed (`embed.js`, `frame.js`) | An email address that nobody checks |
+| Members, or some teams | The page Forms | What Office says of them (`run.By`, `run.Person`), never what the page sends |
+| Whoever is in a meeting | The app `ctoup_forms_meeting` | The same; a guest has the name they typed |
 
 ## Run it
 
@@ -46,6 +52,8 @@ On a server: `docker network create extensions`, `docker build -t forms .`, then
 
 > Note: the web server before it must set `X-Real-IP` itself: the ceiling of a network counts on it. For files, it must take 151 MB under `/public/` (`client_max_body_size 151m` in nginx); under that, the page says that the answer was not sent, and keeps it.
 
+> Note: a page in a website asks for two addresses at `/go/`, the script and the form. Office takes 60 a minute from one network.
+
 ## Test
 
 ```bash
@@ -79,11 +87,16 @@ OFFICE_EXT_TEST_DSN='postgres://role:…@127.0.0.1/db' go test -count=1 ./...
 | An answer, all its values | 15 KB, and 12,000 characters in the description of the card (`maxAnswer`, `maxQuoted`) | Refused, kept |
 | An answer as a browser sends it | 1 MB without its files, 151 MB with them (`maxSent`, `maxBody`) | Refused; Back shows what was typed |
 | The time to send one; answers with files read at once | 15 minutes, never 30 seconds of silence; 30 (`sendLimit`, `silence`, `atOnceSent`) | Refused; what was typed stays |
-| Answers | 5 an hour from one email address, 60 an hour from one network, 200 a day for an organization (`ceilings`) | Refused with when to try again, kept, counted for the author |
+| Answers | 5 an hour from one email address, 60 an hour from one network, 200 a day for an organization; 5 an hour from a member or a guest, and 2,000 a day of theirs (`ceilings`, `maxInsideADay`) | Refused with when to try again, kept, counted for the author |
 
 | What a closed form says, and whom to ask | 500 and 200 characters (`maxClosing`, `maxContact`) | Refused, kept on the page |
 | The number of answers that closes a form; its closing date | 1 to 10,000; 10 years ahead (`maxAnswers`, `farthestClose`) | Refused, kept on the page |
 | The name of a state of a request | 40 characters (`maxState`) | Refused, kept on the page |
+| Teams that answer, beside the form's own | 20 (`maxTeams`) | Refused |
+| Websites that show a form; the address of one | 10; an `https` origin of 200 characters (`maxSites`, `maxSite`) | Refused, kept on the page |
+| Answers to an anonymous form that are read | 5 at least, then 5 more at a time (`group`), and no fewer to close it | It says that there are fewer than 5, not how many |
+| Forms offered under **To answer** | 100 (`maxToAnswer`) | The others are in the search |
+| Forms in a meeting | One, without files; 30 days (`meetingDays`) | The next one takes its place |
 | A message of a request | 2,000 characters; 10 a day from each side; 200 in all (`maxMessage`, `maxMessagesDay`, `maxMessages`) | Refused beside the text, or on the card, kept |
 | Answers kept for later | The lengths of an answer, 12,000 characters in all (`maxQuoted`), no file; 20 a day from one network and 200 for a form (`maxDraftsNetwork`, `maxDraftsForm`) | Refused, kept on the page |
 | A private link | 14 days for answers kept for later (`draftDays`); for a request, 90 days after it is done (`followDays`), never longer than its answer is kept | The same words for a link that is wrong, ended or erased |
@@ -104,9 +117,13 @@ OFFICE_EXT_TEST_DSN='postgres://role:…@127.0.0.1/db' go test -count=1 ./...
 | An answer that is not sent | Nowhere: it is lost when the page is closed, unless its visitor selects **Continue later**: 14 days, or until it is sent or erased |
 | Where a request is, and its messages | Its private link ends, or the answer is erased. The card keeps its own copy |
 | A private link | Never: only the SHA-256 of its token, 128 bits |
-| A hash of the email address and of the network, made with `ENCRYPTION_KEY` | A day |
+| A hash of the email address and of the network, or of the id of a member or guest, made with `ENCRYPTION_KEY` | A day. Never for an anonymous form: who sent is counted in memory, for an hour |
+| Who a member is: their id, name and email address | As what they wrote. Never for an anonymous form |
+| Which form is in a meeting, and who put it there | 30 days |
 | That an answer came, when, and its card | The form is deleted. Erasing answers does not open a form again |
 | How many were refused, by day and reason | The form is deleted |
+
+An anonymous answer has what was written, its day, and a random id: nothing says in which order they came. Its commands have `"forget": true`, so Office keeps no run of who sent it. The open page is not told that one came, and one that nobody read is read with four others at least (`readTogether`).
 
 No cookie, no script of anybody else, no address in the logs. Robots are stopped by a hidden field, a signed mark in the page, and the time it took to fill it in.
 

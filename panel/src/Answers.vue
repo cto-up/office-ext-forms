@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, useTemplateRef } from "vue";
 import AnswerRow from "./AnswerRow.vue";
-import Bars from "./Bars.vue";
+import Blocks from "./Blocks.vue";
 import type {
   AppFile,
   Answered,
-  Block,
   Office,
   SomeAnswers,
   Summary,
@@ -24,9 +23,6 @@ const said = ref("");
 const rest = ref<{ format: string; before: string }>();
 const rows = useTemplateRef<HTMLElement>("rows");
 
-const number = new Intl.NumberFormat(app.context.locale, {
-  maximumFractionDigits: 2,
-});
 const kept = computed(() => summary.value?.counts.kept ?? 0);
 const came = computed(() => summary.value?.counts.answers ?? 0);
 
@@ -49,7 +45,7 @@ async function load() {
     const first = new Set(some.answers.map((a) => a.id));
     const last = some.answers.at(-1);
     const older = list.value.filter(
-      (a) => !first.has(a.id) && last && Number(a.id) < Number(last.id)
+      (a) => !s.anonymous && !first.has(a.id) && last && Number(a.id) < Number(last.id)
     );
     list.value = [...some.answers, ...older];
     if (!older.length) next.value = some.next;
@@ -92,13 +88,6 @@ async function save(format: string, before = "") {
   }
 }
 
-const spread = (b: Block) =>
-  w.average(
-    number.format(b.average!),
-    number.format(b.lowest!),
-    number.format(b.highest!)
-  );
-
 void load();
 onUnmounted(app.onRefresh(load));
 </script>
@@ -112,6 +101,10 @@ onUnmounted(app.onRefresh(load));
     <p v-if="!summary && !problem" class="start muted" role="status">
       {{ w.loading }}
     </p>
+    <section v-else-if="summary?.counts.few" class="start">
+      <h2>{{ w.fewAnswers }}</h2>
+      <p>{{ w.fewAnswersMore }}</p>
+    </section>
     <section v-else-if="summary && !came" class="start">
       <h2>{{ w.noAnswers }}</h2>
       <p>{{ w.noAnswersMore }}</p>
@@ -130,6 +123,7 @@ onUnmounted(app.onRefresh(load));
           >{{ w.export }}</office-menu
         >
       </header>
+      <p v-if="summary.anonymous" class="muted">{{ w.anonymousMore }}</p>
       <p class="said" role="status">{{ said }}</p>
       <p v-if="rest" class="note">
         {{ w.exportRest }}
@@ -141,76 +135,7 @@ onUnmounted(app.onRefresh(load));
         {{ w.onlyKept(summary.summed, came) }}
       </p>
 
-      <section
-        v-for="(b, i) in summary.questions"
-        :key="i"
-        class="block"
-        :aria-labelledby="`block-${i}`"
-      >
-        <h3 :id="`block-${i}`">{{ b.label || w.question }}</h3>
-        <p class="muted">
-          {{ b.gone ? `${w.goneQuestion} · ` : "" }}{{ w.answers(b.answered) }}
-          <template v-if="b.average !== undefined"> · {{ spread(b) }}</template>
-        </p>
-        <template v-if="b.answered">
-          <Bars
-            v-if="b.as === 'tick'"
-            :counts="[
-              {
-                label: w.tickedBy,
-                n: b.answered,
-                share: Math.round((100 * b.answered) / summary.summed),
-              },
-            ]"
-          />
-          <ol v-else-if="b.as === 'ranking'" class="ranking">
-            <li v-for="(c, j) in b.counts" :key="j">
-              {{ c.label }}
-              <span class="muted">{{
-                c.place ? w.place(number.format(c.place)) : w.neverPicked
-              }}</span>
-            </li>
-          </ol>
-          <Bars v-else-if="b.counts" :counts="b.counts" />
-          <div
-            v-else-if="b.lines"
-            class="wide"
-            tabindex="0"
-            role="group"
-            :aria-labelledby="`block-${i}`"
-          >
-            <table>
-              <thead>
-                <tr>
-                  <td></td>
-                  <th v-for="(c, j) in b.lines[0]?.counts" :key="j" scope="col">
-                    {{ c.label }}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="(l, j) in b.lines" :key="j">
-                  <th scope="row">{{ l.label }}</th>
-                  <td v-for="(c, k) in l.counts" :key="k">
-                    {{ c.n }} · {{ c.share }}&nbsp;%
-                    <span class="bar-of" aria-hidden="true"
-                      ><span :style="{ width: `${c.share}%` }"></span
-                    ></span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <template v-else-if="b.quoted">
-            <ul class="texts">
-              <li v-for="(t, j) in b.quoted.texts" :key="j">{{ t }}</li>
-            </ul>
-            <p v-if="b.answered > b.quoted.texts.length" class="muted">
-              {{ w.latest(b.quoted.texts.length) }}
-            </p>
-          </template>
-        </template>
-      </section>
+      <Blocks :questions="summary.questions" :summed="summary.summed" :locale="app.context.locale" :w />
 
       <template v-if="list.length">
         <h2>{{ w.eachAnswer }}</h2>

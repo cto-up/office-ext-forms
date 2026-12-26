@@ -44,22 +44,38 @@ type link struct {
 	id string
 	// private is the token of the private link that opened it, if one did.
 	private string
+	// framed is a page in one of another site.
+	framed bool
 }
 
 // path is on this service's own address.
-func (l link) path() string { return "/public/" + l.in.ID + "/" + l.id }
+func (l link) path() string {
+	if l.framed {
+		return "/public/" + l.in.ID + "/" + framedStart + l.id
+	}
+	return "/public/" + l.in.ID + "/" + l.id
+}
 
 // ServePublic answers people who are not signed in.
 func (s *service) ServePublic(w http.ResponseWriter, r *http.Request, in officeext.Installation) {
 	// The page's script sends the answer from there, and follows it to its thanks.
 	w.Header().Set("Access-Control-Allow-Origin", "null")
 	id, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	l, method := link{in: in, id: id}, r.Method
+	method := r.Method
 	if method == http.MethodHead {
 		method = http.MethodGet
 	}
+	if method == http.MethodGet && id == embedToken && rest == "" {
+		serveEmbed(w)
+		return
+	}
+	id, framed := strings.CutPrefix(id, framedStart)
+	if framed {
+		r = s.inFrame(r, in, id)
+	}
+	l := link{in: in, id: id, framed: framed}
 	if strings.HasPrefix(id, privateStart) {
-		s.private(w, r, in, id, method+" "+rest)
+		s.private(w, r, l, method+" "+rest)
 		return
 	}
 	switch method + " " + rest {
@@ -93,10 +109,17 @@ func closedView(w words, org string, logo template.URL) pageView {
 }
 
 // answer writes a page. It runs without the origin of its address, so its
-// script reaches no cookie and no storage, and it is in no other site's frame.
-// It sends the answer itself, to its own address only.
+// script reaches no cookie and no storage. Only the page for a frame is in one,
+// of the sites that its author listed. It sends the answer itself, to its own address only.
 func (s *service) answer(w http.ResponseWriter, r *http.Request, status int, p pageView) {
 	p.Nonce, p.CSS, p.JS = rand.Text(), template.CSS(pageCSS), template.JS(pageJS)
+	within := "'none'"
+	if f, ok := r.Context().Value(frameKey{}).(*frame); ok {
+		p.Frame, p.FrameJS = f, template.JS(frameJS)
+		if len(f.Sites) > 0 {
+			within = strings.Join(f.Sites, " ")
+		}
+	}
 	html, err := draw("page", p)
 	if err != nil {
 		s.log.Error("a public page was not drawn", "error", err)
@@ -105,7 +128,7 @@ func (s *service) answer(w http.ResponseWriter, r *http.Request, status int, p p
 	}
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", fmt.Sprintf("default-src 'none'; img-src 'self'; style-src 'nonce-%s'; script-src 'nonce-%s'; form-action 'self'; connect-src %s; base-uri 'none'; frame-ancestors 'none'; sandbox allow-forms allow-scripts", p.Nonce, p.Nonce, ownAddress(r)))
+	h.Set("Content-Security-Policy", fmt.Sprintf("default-src 'none'; img-src 'self'; style-src 'nonce-%s'; script-src 'nonce-%s'; form-action 'self'; connect-src %s; base-uri 'none'; frame-ancestors %s; sandbox allow-forms allow-scripts", p.Nonce, p.Nonce, ownAddress(r), within))
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Robots-Tag", "noindex")
 	h.Set("Referrer-Policy", "no-referrer")
@@ -140,17 +163,31 @@ type opened struct {
 	form
 	place
 	brand
-	w    words
-	logo template.URL
+	w      words
+	logo   template.URL
+	framed bool
 }
 
 func (o opened) drawing() drawing {
-	return drawing{form: o.form, asks: o.asks(o.fields, o.w), org: o.Name, logo: o.logo, w: o.w, action: link{in: o.in, id: o.ID}.path(), later: true}
+	d := drawing{form: o.form, asks: o.asks(o.fields, o.w), org: o.Name, logo: o.logo, w: o.w}
+	if o.Anonymous {
+		d.promise = fmt.Sprintf(o.w.Anonymous, group)
+	}
+	return d
 }
+
+func (o opened) publicDrawing() drawing {
+	d := o.drawing()
+	d.action, d.later = o.path(o.ID), !o.Anonymous
+	return d
+}
+
+// path is where a form, or a private link, is for the page that o is on.
+func (o opened) path(id string) string { return link{in: o.in, id: id, framed: o.framed}.path() }
 
 // find answers for itself, and false, when there is no form to show.
 func (s *service) find(w http.ResponseWriter, r *http.Request, l link) (opened, bool) {
-	o := opened{w: spoken(r.Header.Get("Accept-Language"))}
+	o := opened{w: spoken(r.Header.Get("Accept-Language")), framed: l.framed}
 	var err error
 	if o.form, err = s.formAt(r.Context(), l); err == nil {
 		if o.place, err = s.placeOf(r.Context(), o.installation, o.team); err == nil && o.in.ID != "" {
@@ -175,6 +212,16 @@ func (s *service) find(w http.ResponseWriter, r *http.Request, l link) (opened, 
 	return o, true
 }
 
+// findOpen is find for who comes to answer: a form for members is not for them.
+func (s *service) findOpen(w http.ResponseWriter, r *http.Request, l link) (opened, bool) {
+	o, ok := s.find(w, r, l)
+	if ok && o.Audience != toPublic {
+		s.answer(w, r, http.StatusForbidden, s.membersOnly(o))
+		return o, false
+	}
+	return o, ok
+}
+
 func (s *service) later(w http.ResponseWriter, r *http.Request, o opened) {
 	w.Header().Set("Retry-After", "60")
 	s.answer(w, r, http.StatusServiceUnavailable, messageView(o.w.LaterTitle, o.w.Later, o.Name, o.logo, o.w))
@@ -182,21 +229,19 @@ func (s *service) later(w http.ResponseWriter, r *http.Request, o opened) {
 
 // closed keeps what was typed on the page: its script says this over the form.
 func (s *service) closed(w http.ResponseWriter, r *http.Request, o opened) {
-	p := messageView(o.w.ClosedTitle, "", o.Name, o.logo, o.w)
-	p.Lang, p.Text, p.Ask = o.closedSays(o.w)
-	s.answer(w, r, http.StatusGone, p)
+	s.answer(w, r, http.StatusGone, o.closedPage())
 }
 
 // show draws the form of l, with the answers of draft if it holds some.
 func (s *service) show(w http.ResponseWriter, r *http.Request, l link, draft private) {
-	if o, ok := s.find(w, r, l); ok {
+	if o, ok := s.findOpen(w, r, l); ok {
 		if shut, err := isClosed(r.Context(), s.db.pool, o.ID); err != nil {
 			s.log.Error("the answers of a form were not counted", "error", err)
 		} else if shut {
 			s.closed(w, r, o)
 			return
 		}
-		d := o.drawing()
+		d := o.publicDrawing()
 		d.token = s.mark(o.ID, time.Now())
 		if d.typed = draft.typed; d.typed != nil {
 			if d.saved = s.savedIn(r, o, l.private); d.saved == nil {
@@ -212,7 +257,7 @@ func (s *service) show(w http.ResponseWriter, r *http.Request, l link, draft pri
 }
 
 func (s *service) sent(w http.ResponseWriter, r *http.Request, l link) {
-	if o, ok := s.find(w, r, l); ok {
+	if o, ok := s.findOpen(w, r, l); ok {
 		s.answer(w, r, http.StatusOK, sentView(o.form, o.Name, o.logo, l.path(), o.w))
 	}
 }
@@ -359,11 +404,11 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, slowBody{r.Body, http.NewResponseController(w), time.Now().Add(sendLimit)}, maxBody)
-	o, ok := s.find(w, r, l)
+	o, ok := s.findOpen(w, r, l)
 	if !ok {
 		return
 	}
-	d := o.drawing()
+	d := o.publicDrawing()
 	t, err := s.read(w, r, o, d.asks)
 	// joined are those of the questions that were asked.
 	var joined []string
@@ -375,7 +420,7 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 		return
 	}
 	d.typed, d.saved = t.typed, s.savedIn(r, o, t.typed.Get(inputDraft))
-	if t.typed.Has(inputLater) {
+	if t.typed.Has(inputLater) && !o.Anonymous {
 		s.keepDraft(w, r, o, d)
 		return
 	}
@@ -385,14 +430,14 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 		status, count, d.problem = http.StatusServiceUnavailable, refusedRoom, o.w.NoRoom
 	} else if d.token, d.problem = s.robot(o.ID, d.typed, o.w); d.problem != "" {
 		count = refusedRobot
-	} else {
+	} else if d.problem = o.turned(d.typed); d.problem == "" {
 		var a answer
 		if a, d.wrong, d.problem = readAnswer(d.typed, d.asks, o.w); len(d.wrong) == 0 && d.problem == "" {
 			private := ""
 			if o.followed() {
 				private = s.linkFor(t)
 			}
-			kept, err := s.db.take(r.Context(), o.form, visit{
+			kept, err := s.keep(r.Context(), o.form, visit{
 				link: private, draft: t.typed.Get(inputDraft), key: s.sign("answer", t.says()), sender: s.sign("sender", strings.ToLower(a.Email)), network: s.sign("network", network(r)), answer: a,
 			})
 			var over overError
@@ -402,7 +447,7 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 					joined = a.files
 				}
 				s.work()
-				if kept && o.Destination == toAnswers {
+				if kept && o.Destination == toAnswers && !o.Anonymous {
 					s.tellPage(r.Context(), o.in, o.team)
 				}
 				if private != "" {
@@ -416,15 +461,17 @@ func (s *service) receive(w http.ResponseWriter, r *http.Request, l link) {
 					s.log.Error("a refusal was not counted", "error", err)
 				}
 				return
-			case !errors.As(err, &over):
+			case errors.Is(err, errTurned):
+				d.problem = o.w.Turned
+			case errors.As(err, &over):
+				status, count = http.StatusTooManyRequests, over.reason
+				w.Header().Set("Retry-After", strconv.Itoa(int(over.wait.Seconds())+1))
+				d.problem = o.w.over(over)
+			default:
 				s.log.Error("an answer was not kept", "error", err)
 				s.later(w, r, o)
 				return
 			}
-			status, count = http.StatusTooManyRequests, over.reason
-			w.Header().Set("Retry-After", strconv.Itoa(int(over.wait.Seconds())+1))
-			says := map[string]string{refusedEmail: o.w.ByEmail, refusedNetwork: o.w.ByNetwork, refusedDay: o.w.ByDay}[over.reason]
-			d.problem = fmt.Sprintf(says, over.most, o.w.in(over.wait))
 		}
 	}
 	if count != "" {

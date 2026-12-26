@@ -43,6 +43,8 @@ type which struct {
 	// before is the last one read, 0 at first.
 	before int64
 	most   int
+	// none leaves out all of them: too few people answered an anonymous form.
+	none bool
 }
 
 const saidWhere = `a.said IS NOT NULL AND a.installation_id = $1 AND f.team_id = $2 AND ($3 = '' OR a.form_id = $3)
@@ -50,8 +52,11 @@ const saidWhere = `a.said IS NOT NULL AND a.installation_id = $1 AND f.team_id =
 
 // said gives each answer to one, until it returns false.
 func (s *store) said(ctx context.Context, w which, one func(said) bool) error {
+	if w.none {
+		return nil
+	}
 	rows, err := s.pool.Query(ctx, sql(`SELECT a.id, a.sent_at, a.card_id, f.id, f.title, a.said FROM {prefix}_answers a JOIN {prefix}_forms f ON f.id = a.form_id
-		WHERE `+saidWhere+` AND ($5::bigint = 0 OR a.id < $5) ORDER BY a.id DESC LIMIT $6`), w.installation, w.team, w.form, w.email, w.before, w.most)
+		WHERE `+saidWhere+` AND ($5::bigint = 0 OR a.id < $5) AND a.grouped ORDER BY a.id DESC LIMIT $6`), w.installation, w.team, w.form, w.email, w.before, w.most)
 	if err != nil {
 		return fmt.Errorf("read the answers: %w", err)
 	}

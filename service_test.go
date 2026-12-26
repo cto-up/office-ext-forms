@@ -345,7 +345,7 @@ func TestTry(t *testing.T) {
 	})
 	id := r.made(of("need", true)).Form.ID
 	try := func(typed url.Values) tried {
-		return dataOf[tried](t, r.run("ctoup_forms_try", map[string]any{"id": id, "answers": string(must1(json.Marshal(typed)))}))
+		return dataOf[tried](t, r.run("ctoup_forms_send", map[string]any{"test": true, "id": id, "answers": string(must1(json.Marshal(typed)))}))
 	}
 	if got := try(url.Values{inputEmail: {lea}}); got.Card != nil || !strings.Contains(got.Page, english.Missing) {
 		t.Errorf("%+v", got)
@@ -363,13 +363,13 @@ func TestTry(t *testing.T) {
 		t.Error("a test counts as an answer")
 	}
 
-	if run := r.run("ctoup_forms_delete_test", map[string]any{"card": "another"}); run.Status() != officeexttest.Failed || deleted != "" {
+	if run := r.run("ctoup_forms_delete", map[string]any{"card": "another"}); run.Status() != officeexttest.Failed || deleted != "" {
 		t.Error("a card that is no test was deleted")
 	}
-	if run := r.in.RunOnPage(ana, "team-2", "ctoup_forms_delete_test", map[string]any{"card": got.Card.ID}); run.Status() != officeexttest.Failed || deleted != "" {
+	if run := r.in.RunOnPage(ana, "team-2", "ctoup_forms_delete", map[string]any{"card": got.Card.ID}); run.Status() != officeexttest.Failed || deleted != "" {
 		t.Error("a test of another team was deleted")
 	}
-	if run := r.run("ctoup_forms_delete_test", map[string]any{"card": got.Card.ID}); run.Status() != officeexttest.Done || deleted != got.Card.ID {
+	if run := r.run("ctoup_forms_delete", map[string]any{"card": got.Card.ID}); run.Status() != officeexttest.Done || deleted != got.Card.ID {
 		t.Error(run.Sentence())
 	}
 }
@@ -386,8 +386,8 @@ func TestAFormIsOfOneTeam(t *testing.T) {
 		},
 	} {
 		for key, input := range map[string]map[string]any{
-			"ctoup_forms_open": id, "ctoup_forms_page": id, "ctoup_forms_delete": id, "ctoup_forms_save": newForm(f.Form),
-			"ctoup_forms_try": {"id": f.Form.ID, "answers": `{"email":["a@b.co"]}`},
+			"ctoup_forms_open": id, "ctoup_forms_delete": id, "ctoup_forms_save": newForm(f.Form),
+			"ctoup_forms_send": {"test": true, "id": f.Form.ID, "answers": `{"email":["a@b.co"]}`},
 		} {
 			if got := run(key, input); got.Status() != officeexttest.Failed || !strings.Contains(got.Sentence(), "not there any more") {
 				t.Errorf("%s: %s: %s %s", name, key, got.Status(), got.Sentence())
@@ -435,7 +435,7 @@ func TestTwoPeopleChangeAFormAtOnce(t *testing.T) {
 	for i := range 10 {
 		both.Go(func() {
 			key := "x" + itoa(i)
-			_, err := r.x.db.save(context.Background(), form{installation: r.in.ID, team: team}, f.ID, func(was form) (form, error) {
+			_, err := r.x.db.save(context.Background(), form{installation: r.in.ID, team: team}, f.ID, func(was form, _ int) (form, error) {
 				raw := json.RawMessage(`{"id":"` + key + `","kind":"short","label":"` + key + `"}`)
 				return change{Questions: []json.RawMessage{raw}}.apply(was)
 			})
@@ -475,7 +475,7 @@ func TestANewFormHasAllThePageNeeds(t *testing.T) {
 func TestWhoTriesAFormSeesTheVisitorsPage(t *testing.T) {
 	r := newRig(t)
 	id := r.made(question{ID: "a", Kind: askShort, Label: "Your name"}, question{ID: "b", Kind: askShort}).Form.ID
-	got := dataOf[tried](t, r.run("ctoup_forms_page", map[string]any{"id": id})).Page
+	got := dataOf[tried](t, r.run("ctoup_forms_open", map[string]any{"view": "try", "id": id})).Page
 	has(t, "the page", got, "Ask for a garden", "Your name", `name="email"`, "data:image/png;base64,")
 	hasNot(t, "the page", got, `name="q-b"`, "<script")
 }

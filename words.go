@@ -23,6 +23,9 @@ type words struct {
 	Thanks, Again, ClosedTitle, Closed                                   string
 	NoMore, AskGiver, AskThem                                            string
 
+	Anonymous, As, AsYou, Turned, ByYou                string
+	MembersTitle, Members, MembersNoName, OpenInOffice string
+
 	Months                                                           []string
 	LaterWhy, ContinueLater, PrivateLink, Copy, Copied, CopyByHand   string
 	DraftAbout, DraftAgain, KeepAgain, DraftBack, DraftChanged       string
@@ -129,7 +132,13 @@ var english = words{
 	SentTitle: "Your answers are sent", Thanks: "Thank you. The team has your request.", Again: "Send another answer",
 	ClosedTitle: "This form is closed", Closed: "It takes no answers, or its address is not complete. Ask whoever gave you the link.",
 	NoMore: "It takes no more answers.", AskGiver: "For a question, ask whoever gave you the link.", AskThem: "For a question, ask: %s",
-	Untitled: "Form", RankingHint: "Give each one a place: 1 is the first.", GridHint: "Pick one answer a line.", MostHint: "Pick %d at most.",
+	Anonymous: "This form is anonymous. The team reads the answers without your name, your address or the time you sent yours, once there are %d. It reads what you write as it is: do not say who you are in it.",
+	As:        "You answer as %s. The team that made this form sees it.", AsYou: "You answer with your Office account. The team that made this form sees who you are.",
+	Turned:       "Not sent yet: who sees the answers has changed. Read it above the questions, then select Send again.",
+	ByYou:        "Not sent yet: you have sent %d answers within an hour, the limit. Your answers are still here: send them %s.",
+	MembersTitle: "This form is for members", Members: "Only the members of %s answer it, signed in to Office.", MembersNoName: "Only the members of the organization answer it, signed in to Office.",
+	OpenInOffice: "Open it in Office",
+	Untitled:     "Form", RankingHint: "Give each one a place: 1 is the first.", GridHint: "Pick one answer a line.", MostHint: "Pick %d at most.",
 	Between: "Type a number from %s to %s.", AtLeast: "Type a number of %s or more.", AtMost: "Type a number of %s or less.", Place: "Place",
 	PhoneWrong: "Type a phone number with digits, such as +44 20 7946 0958.", LinkWrong: "Type a full web address, such as https://example.com.",
 	TimeWrong: "Give a time, such as 14:30.", RankingWrong: "Give each one a place, and each place once.", MissingLine: "Pick an answer on each line.",
@@ -187,7 +196,13 @@ var french = words{
 	SentTitle: "Vos réponses sont envoyées", Thanks: "Merci. L'équipe a votre demande.", Again: "Envoyer une autre réponse",
 	ClosedTitle: "Ce formulaire est fermé", Closed: "Il ne prend pas de réponses, ou son adresse n'est pas complète. Demandez à la personne qui vous a donné le lien.",
 	NoMore: "Il ne prend plus de réponses.", AskGiver: "Pour une question, demandez à la personne qui vous a donné le lien.", AskThem: "Pour une question, demandez à : %s",
-	Untitled: "Formulaire", RankingHint: "Donnez une place à chacun : 1 est le premier.", GridHint: "Une réponse par ligne.", MostHint: "%d réponses au plus.",
+	Anonymous: "Ce formulaire est anonyme. L'équipe lit les réponses sans votre nom, votre adresse ni l'heure de votre envoi, une fois qu'il y en a %d. Elle lit ce que vous écrivez tel quel : n'y dites pas qui vous êtes.",
+	As:        "Vous répondez en tant que %s. L'équipe qui a fait ce formulaire le voit.", AsYou: "Vous répondez avec votre compte Office. L'équipe qui a fait ce formulaire voit qui vous êtes.",
+	Turned:       "Pas encore envoyé : ce que l'équipe voit de vous a changé. Lisez-le au-dessus des questions, puis sélectionnez Envoyer à nouveau.",
+	ByYou:        "Pas encore envoyé : vous avez envoyé %d réponses en une heure, la limite. Vos réponses sont toujours là : envoyez-les %s.",
+	MembersTitle: "Ce formulaire est réservé aux membres", Members: "Seuls les membres de %s y répondent, connectés à Office.", MembersNoName: "Seuls les membres de l'organisation y répondent, connectés à Office.",
+	OpenInOffice: "L'ouvrir dans Office",
+	Untitled:     "Formulaire", RankingHint: "Donnez une place à chacun : 1 est le premier.", GridHint: "Une réponse par ligne.", MostHint: "%d réponses au plus.",
 	Between: "Tapez un nombre de %s à %s.", AtLeast: "Tapez un nombre de %s ou plus.", AtMost: "Tapez un nombre de %s ou moins.", Place: "Place",
 	PhoneWrong: "Tapez un numéro de téléphone en chiffres, comme +33 1 23 45 67 89.", LinkWrong: "Tapez une adresse web complète, comme https://exemple.fr.",
 	TimeWrong: "Donnez une heure, comme 14:30.", RankingWrong: "Donnez une place à chacun, et chaque place une seule fois.", MissingLine: "Choisissez une réponse à chaque ligne.",
