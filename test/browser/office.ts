@@ -1,5 +1,5 @@
 /** What Office does for a page of an extension, for a page of tests. */
-import { appSrcdoc } from "office-app-sdk/frame";
+import { appSrcdoc } from "office-ext-sdk/frame";
 
 type Request = { v: 1; id: number; method: string; params?: any };
 

@@ -100,7 +100,7 @@ test("a form is closed with its author's words, and what was typed stays", async
   await app.getByLabel("Whom to ask").fill("Ana, 01 23 45");
   await app.getByRole("button", { name: "Close it now" }).click();
   await expect(app.getByText(enWords.closedNow)).toBeVisible();
-  await expect(app.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(app.getByText("Saved", { exact: true })).toBeVisible(SAVED);
 
   await visitor.locator("[data-send]").click();
   await expect(visitor.getByRole("alert")).toContainText("The visits are over.");
@@ -112,7 +112,7 @@ test("a form is closed with its author's words, and what was typed stays", async
   await expect(late.getByText("See you in spring.")).toBeVisible();
 
   await app.getByRole("button", { name: "Open it again" }).click();
-  await expect(app.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(app.getByText("Saved", { exact: true })).toBeVisible(SAVED);
   await expect.poll(async () => (await late.goto(address))!.status(), SAVED).toBe(200);
 
   const most = app.getByLabel("After this many answers");

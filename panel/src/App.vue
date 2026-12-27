@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { OfficeToast } from "office-app-sdk/parts";
+import type { OfficeToast } from "office-ext-sdk/parts";
 import { computed, onUnmounted, provide, ref, shallowReactive, useTemplateRef, watch } from "vue";
 import { draftOf, type Draft } from "./draft";
 import Fill from "./Fill.vue";

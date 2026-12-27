@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AppElement, AppOp } from "office-app-sdk";
+import type { AppElement, AppOp } from "office-ext-sdk";
 import { onUnmounted, provide, ref } from "vue";
 import Blocks from "../src/Blocks.vue";
 import Preview from "../src/Preview.vue";

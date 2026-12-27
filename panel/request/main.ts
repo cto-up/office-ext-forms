@@ -1,5 +1,5 @@
-import { connect } from "office-app-sdk";
-import { defineParts, OfficeButton, OfficeField } from "office-app-sdk/parts";
+import { connect } from "office-ext-sdk";
+import { defineParts, OfficeButton, OfficeField } from "office-ext-sdk/parts";
 import { createApp } from "vue";
 import App from "./App.vue";
 import "./request.css";

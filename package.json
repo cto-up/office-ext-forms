@@ -14,7 +14,7 @@
     "submit": "npm run build && office-ext submit"
   },
   "dependencies": {
-    "office-app-sdk": "^0.1.4",
+    "office-ext-sdk": "^0.2.0",
     "uqr": "^0.1.3",
     "vue": "^3.5.13"
   },
@@ -26,7 +26,7 @@
     "axe-core": "^4.10.0",
     "esbuild": "^0.25.0",
     "happy-dom": "^20.0.0",
-    "office-ext": "^0.1.4",
+    "office-ext": "^0.2.0",
     "typescript": "~5.7.3",
     "vite": "^6.4.6",
     "vite-plugin-singlefile": "^2.3.4",

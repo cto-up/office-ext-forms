@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { inject, nextTick, onMounted, ref, useTemplateRef } from "vue";
-import type { OfficeField } from "office-app-sdk/parts";
+import type { OfficeField } from "office-ext-sdk/parts";
 import AnswerRow from "./AnswerRow.vue";
 import type { Answered, Office, SomeAnswers } from "./service";
 import type { en } from "./words";

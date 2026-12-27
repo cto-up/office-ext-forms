@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { defineParts, OfficeButton, OfficeField, OfficeList, OfficeMenu, OfficeToast } from "office-app-sdk/parts";
+import { defineParts, OfficeButton, OfficeField, OfficeList, OfficeMenu, OfficeToast } from "office-ext-sdk/parts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import App from "../panel/src/App.vue";
 import { apply, type Change } from "../panel/src/change";

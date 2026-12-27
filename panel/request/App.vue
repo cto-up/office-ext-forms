@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AppElement, AppOp } from "office-app-sdk";
+import type { AppElement, AppOp } from "office-ext-sdk";
 import { computed, onUnmounted, ref, shallowRef } from "vue";
 import { lengthOf, newKey } from "../src/service";
 import { MAX_MESSAGE, wordsIn } from "./words";
