@@ -185,6 +185,39 @@ func TestFormsAreFound(t *testing.T) {
 	want("a link", r.in.DescribeThings(by, []string{"team-2"}, "form", public, members, "NOPE"), members+" team-2")
 }
 
+func TestAFormIsFoundByItsWords(t *testing.T) {
+	r := newRig(t)
+	leave := r.form(map[string]any{"title": "Request a day of leave"}, say)
+	holiday := r.form(map[string]any{"title": "Demande de congé", "intro": "Vacances et jours de repos"}, say)
+	rest := r.form(map[string]any{"title": "Un jour de repos"}, say)
+	r.form(map[string]any{"title": "Lunch"}, say)
+	for text, want := range map[string][]string{
+		"leave request": {leave}, "CONGE": {holiday}, "congé demande": {holiday}, "vacances": {holiday}, "demande vacances": {holiday},
+		"repos": {rest, holiday}, "leave lunch": nil, "  ": nil,
+	} {
+		var got []string
+		for _, f := range r.in.FindThings(officeexttest.Person("ben"), []string{team}, "form", text) {
+			got = append(got, f.ID)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: %v, want %v", text, got, want)
+		}
+	}
+	r.exec(`UPDATE ctoup_forms_forms SET closes_at = now() - interval '1 hour' WHERE id = $1`, leave)
+	if shut := r.in.FindThings(officeexttest.Person("ben"), []string{team}, "form", "leave"); len(shut) != 1 || shut[0].State != "Closed" {
+		t.Error("closed:", shut)
+	}
+}
+
+func TestWhatIsLookedForHasALimit(t *testing.T) {
+	if _, err := wordsToFind(strings.Repeat("é", maxFind)); err != nil {
+		t.Error(err)
+	}
+	if _, err := wordsToFind(strings.Repeat("é", maxFind+1)); err == nil || !strings.Contains(err.Error(), "201 characters; the limit is 200") {
+		t.Error(err)
+	}
+}
+
 func (r *rig) leaks(marks ...string) {
 	r.t.Helper()
 	rows, err := r.pg.Pool().Query(context.Background(), `SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename LIKE 'ctoup\_forms\_%'`)

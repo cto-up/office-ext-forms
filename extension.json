@@ -1,7 +1,7 @@
 {
   "id": "com.ctoup.forms",
   "prefix": "ctoup_forms",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "name": {
     "en": "Forms",
     "fr": "Formulaires"
@@ -666,8 +666,8 @@
           "fr": "Trouver un formulaire"
         },
         "description": {
-          "en": "The forms whose title has these words.",
-          "fr": "Les formulaires dont le titre contient ces mots."
+          "en": "The forms that have all these words in their title or their introduction.",
+          "fr": "Les formulaires qui ont tous ces mots dans leur titre ou leur introduction."
         },
         "effect": "read"
       }

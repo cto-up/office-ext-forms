@@ -20,7 +20,7 @@ type words struct {
 	DateWrong, ChoiceGone, EmailMissing, EmailWrong, AnswerTooLarge      string
 	TooFast, TrapFilled, ByEmail, ByNetwork, ByDay, TooLargeTitle        string
 	TooLarge, Minute, Minutes, Hour, Hours, LaterTitle, Later, SentTitle string
-	Thanks, Again, ClosedTitle, Closed                                   string
+	Thanks, Again, ClosedTitle, Closed, Shut                             string
 	NoMore, AskGiver, AskThem                                            string
 
 	Anonymous, As, AsYou, Turned, ByYou                string
@@ -130,7 +130,7 @@ var english = words{
 	Minute: "in 1 minute", Minutes: "in %d minutes", Hour: "in 1 hour", Hours: "in %d hours",
 	LaterTitle: "Try again in a minute", Later: "This form cannot be shown right now. If you were sending your answers, go back: they are still there.",
 	SentTitle: "Your answers are sent", Thanks: "Thank you. The team has your request.", Again: "Send another answer",
-	ClosedTitle: "This form is closed", Closed: "It takes no answers, or its address is not complete. Ask whoever gave you the link.",
+	ClosedTitle: "This form is closed", Shut: "Closed", Closed: "It takes no answers, or its address is not complete. Ask whoever gave you the link.",
 	NoMore: "It takes no more answers.", AskGiver: "For a question, ask whoever gave you the link.", AskThem: "For a question, ask: %s",
 	Anonymous: "This form is anonymous. The team reads the answers without your name, your address or the time you sent yours, once there are %d. It reads what you write as it is: do not say who you are in it.",
 	As:        "You answer as %s. The team that made this form sees it.", AsYou: "You answer with your Office account. The team that made this form sees who you are.",
@@ -194,7 +194,7 @@ var french = words{
 	Minute: "dans 1 minute", Minutes: "dans %d minutes", Hour: "dans 1 heure", Hours: "dans %d heures",
 	LaterTitle: "Réessayez dans une minute", Later: "Ce formulaire ne peut pas s'afficher pour l'instant. Si vous envoyiez vos réponses, revenez en arrière : elles y sont toujours.",
 	SentTitle: "Vos réponses sont envoyées", Thanks: "Merci. L'équipe a votre demande.", Again: "Envoyer une autre réponse",
-	ClosedTitle: "Ce formulaire est fermé", Closed: "Il ne prend pas de réponses, ou son adresse n'est pas complète. Demandez à la personne qui vous a donné le lien.",
+	ClosedTitle: "Ce formulaire est fermé", Shut: "Fermé", Closed: "Il ne prend pas de réponses, ou son adresse n'est pas complète. Demandez à la personne qui vous a donné le lien.",
 	NoMore: "Il ne prend plus de réponses.", AskGiver: "Pour une question, demandez à la personne qui vous a donné le lien.", AskThem: "Pour une question, demandez à : %s",
 	Anonymous: "Ce formulaire est anonyme. L'équipe lit les réponses sans votre nom, votre adresse ni l'heure de votre envoi, une fois qu'il y en a %d. Elle lit ce que vous écrivez tel quel : n'y dites pas qui vous êtes.",
 	As:        "Vous répondez en tant que %s. L'équipe qui a fait ce formulaire le voit.", AsYou: "Vous répondez avec votre compte Office. L'équipe qui a fait ce formulaire voit qui vous êtes.",

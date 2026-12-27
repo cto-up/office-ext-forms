@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	officeext "github.com/cto-up/office-ext-go"
 	"github.com/jackc/pgx/v5"
@@ -19,6 +20,8 @@ const (
 	answerPath = "answer/"
 	// maxToAnswer is how many forms the page offers to answer.
 	maxToAnswer = 100
+	// maxFind is how many characters are looked for, as Office sends them.
+	maxFind = 200
 )
 
 func insideURL(in officeext.Installation, f form) string {
@@ -56,26 +59,49 @@ func (s *store) answerable(ctx context.Context, installation, team string) ([]to
 	return out, rows.Err()
 }
 
-func (s *store) things(ctx context.Context, installation string, q officeext.ThingQuery) ([]officeext.Thing, error) {
-	most, text := officeext.MaxThingIDs, ""
+// plainSQL is a text without case or accents.
+func plainSQL(of string) string {
+	return `regexp_replace(normalize(lower(` + of + `), NFD), '[\u0300-\u036f]', '', 'g')`
+}
+
+// wordsToFind are the words Office asks for, each somewhere in a form.
+func wordsToFind(text string) ([]string, error) {
+	if n := utf8.RuneCountInString(text); n > maxFind {
+		return nil, tooLong("text", "What you look for", "Ce que vous cherchez", n, maxFind)
+	}
+	return strings.Fields(text), nil
+}
+
+func (s *store) things(ctx context.Context, installation string, w words, q officeext.ThingQuery) ([]officeext.Thing, error) {
+	found, err := wordsToFind(q.Text)
+	if err != nil {
+		return nil, err
+	}
+	most := officeext.MaxThingIDs
 	if len(q.IDs) == 0 {
-		most, text = officeext.MaxThingsFound, strings.TrimSpace(q.Text)
-		if text == "" {
+		if most = officeext.MaxThingsFound; len(found) == 0 {
 			return nil, nil
 		}
 	}
-	rows, err := s.pool.Query(ctx, sql(`SELECT id, title, team_id FROM {prefix}_forms
-		WHERE `+answerableWhere+` AND (id = ANY ($3) OR $4 <> '' AND title <> '' AND strpos(lower(title), lower($4)) > 0)
-		ORDER BY updated_at DESC, id LIMIT $5`), installation, q.Teams, q.IDs, text, most)
+	hasAll := func(in string) string {
+		return `NOT EXISTS (SELECT 1 FROM unnest($4::text[]) w WHERE strpos(` + plainSQL(in) + `, ` + plainSQL("w") + `) = 0)`
+	}
+	rows, err := s.pool.Query(ctx, sql(`SELECT `+formColumns+`, (SELECT count(*) FROM {prefix}_answers WHERE form_id = f.id AND NOT test) FROM {prefix}_forms f
+		WHERE `+answerableWhere+` AND (id = ANY ($3) OR cardinality($4::text[]) > 0 AND title <> '' AND `+hasAll(`f.title || ' ' || f.intro`)+`)
+		ORDER BY `+hasAll("f.title")+` DESC, updated_at DESC, id LIMIT $5`), installation, q.Teams, q.IDs, found, most)
 	if err != nil {
 		return nil, fmt.Errorf("find forms: %w", err)
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (officeext.Thing, error) {
-		var f form
-		if err := row.Scan(&f.ID, &f.Title, &f.team); err != nil {
+		var n int
+		f, err := scanForm(row, &n)
+		if err != nil {
 			return officeext.Thing{}, err
 		}
 		t := officeext.Thing{ID: f.ID, Title: f.titled(), TeamID: f.team}
+		if f.closed(n, time.Now()) {
+			t.State = w.Shut
+		}
 		if !slices.Contains(q.Teams, t.TeamID) {
 			t.TeamID = q.Teams[0]
 		}
@@ -83,11 +109,11 @@ func (s *store) things(ctx context.Context, installation string, q officeext.Thi
 	})
 }
 
-func (s *service) things(ctx context.Context, in officeext.Installation, _ officeext.Run, q officeext.ThingQuery) ([]officeext.Thing, error) {
+func (s *service) things(ctx context.Context, in officeext.Installation, run officeext.Run, q officeext.ThingQuery) ([]officeext.Thing, error) {
 	if len(q.Teams) == 0 {
 		return nil, nil
 	}
-	return s.db.things(ctx, in.ID, q)
+	return s.db.things(ctx, in.ID, wordsIn(run.Locale), q)
 }
 
 // inside is a form for who answers it in Office, on the page Forms or in the

@@ -65,6 +65,8 @@
 
 > Note: they also find it in **Forms**, under **To answer**.
 
+> Note: the search finds a form by the words of its title or its introduction, in any order, with or without accents. A form that takes no more answers says **Closed**. What people answered is never searched.
+
 > Note: "members" means everybody in a team that has Forms. For a person in no such team, ask an administrator to install Forms for a team of theirs.
 
 > Note: the link of such a form shows nothing of it to somebody who is not signed in, only how to open it in Office.
