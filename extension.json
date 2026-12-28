@@ -10,6 +10,13 @@
     "en": "People ask your team for something, with or without an account, and each answer is a card on its board.",
     "fr": "Des personnes demandent quelque chose à votre équipe, avec ou sans compte, et chaque réponse est une carte sur son tableau."
   },
+  "author": "CTO UP",
+  "category": "decide",
+  "source": "https://github.com/cto-up/office-ext-forms",
+  "keepsAboutPeople": {
+    "en": "What people answer, and a member's name and email address: 30 days, 1 year or until erased, as the form's author sets. Messages about a request: as its answer, or until 90 days after it is done. Answers saved for later: 14 days. Files: until their card has them, 30 days at most. Hashes of the email address and network: a day. Who made a form: until it is deleted. Who put one in a meeting: 30 days. An anonymous form keeps what was written, not who wrote it.",
+    "fr": "Les réponses, avec le nom et l'email d'un membre : 30 jours, 1 an ou jusqu'à effacement, au choix de l'auteur du formulaire. Les messages d'une demande : comme sa réponse, ou 90 jours après sa fin. Les réponses à finir plus tard : 14 jours. Les fichiers : jusqu'à leur carte, 30 jours au plus. Les empreintes de l'email et du réseau : un jour. L'auteur d'un formulaire : jusqu'à sa suppression. Qui en met un en réunion : 30 jours. Un formulaire anonyme garde ce qui est écrit, pas qui l'a écrit."
+  },
   "icon": "list-checks",
   "gets": [
     {
