@@ -32,7 +32,7 @@ To use it: [Make a form](docs/make-a-form.md), then [Read the answers of a form]
 
    Check: `curl http://127.0.0.1:7112/healthz` answers the version of `extension.json`.
 
-3. Build the page with `npm install` and `npm run pack`, and add `extension.zip` in **Organization › Extensions**.
+3. Build the page with `make install` and `make pack`, and add `extension.zip` in **Organization › Extensions**.
    Check: **Forms** is in the menu of the team.
 
 On a server: `docker network create extensions`, `docker build -t forms .`, then `IMAGE=forms PORT=7112 docker compose up -d`, with the variables below.
@@ -54,15 +54,27 @@ On a server: `docker network create extensions`, `docker build -t forms .`, then
 
 > Note: a page in a website asks for two addresses at `/go/`, the script and the form. Office takes 60 a minute from one network.
 
-## Test
+## Work on it
 
-```bash
-npm test                 # types, the page Forms, its build, and extension.json
-npm run test:browser     # Chromium and WebKit; needs OFFICE_EXT_TEST_DSN
-OFFICE_EXT_TEST_DSN='postgres://role:…@127.0.0.1/db' go test -count=1 ./...
-```
+`make` alone lists every command.
+
+1. Run `make install`.
+2. Run `OFFICE_EXT_TEST_DSN='postgres://role:…@127.0.0.1/db' make test`.
+   Check: `0 problems`, then `ok` for the service.
+3. Run `make test-browser`, with the same variable.
+   Check: it says `passed` for both browsers.
 
 > Note: the tests drop every `ctoup_forms_*` table of that role's schema. Give them a database to throw away.
+
+## Release a version
+
+1. Raise `version` in `extension.json` and `package.json`.
+2. Push. Check: **test** is green under **Actions**.
+3. Deploy the service: *On a server*, above.
+4. Run `make submit OFFICE=<address of your Office>`, and paste the provider's key, or have it in `OFFICE_PROVIDER_KEY`.
+   Check: it prints `Submitted:`.
+
+> Note: to give the address once for all: `git config office.address <address>`. Without `make`, as on Windows, `package.json` has the same commands: `npm run submit`.
 
 ## Limits
 
