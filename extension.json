@@ -14,8 +14,8 @@
   "category": "decide",
   "source": "https://github.com/cto-up/office-ext-forms",
   "keepsAboutPeople": {
-    "en": "What people answer, and a member's name and email address: 30 days, 1 year or until erased, as the form's author sets. Messages about a request: as its answer, or until 90 days after it is done. Answers saved for later: 14 days. Files: until their card has them, 30 days at most. Hashes of the email address and network: a day. Who made a form: until it is deleted. Who put one in a meeting: 30 days. An anonymous form keeps what was written, not who wrote it.",
-    "fr": "Les réponses, avec le nom et l'email d'un membre : 30 jours, 1 an ou jusqu'à effacement, au choix de l'auteur du formulaire. Les messages d'une demande : comme sa réponse, ou 90 jours après sa fin. Les réponses à finir plus tard : 14 jours. Les fichiers : jusqu'à leur carte, 30 jours au plus. Les empreintes de l'email et du réseau : un jour. L'auteur d'un formulaire : jusqu'à sa suppression. Qui en met un en réunion : 30 jours. Un formulaire anonyme garde ce qui est écrit, pas qui l'a écrit."
+    "en": "What people answer, and a member's name and email: 30 days, 1 year or until erased, as the form's author sets. Messages about a request: as its answer, or 90 days after it is done. Answers saved for later: 14 days. Files: until on their card, 30 days at most. Hashes of the email address and network: a day. Who made a form: until it is deleted. Who put one in a meeting: 30 days. An anonymous form keeps what was written, not who wrote it. Encrypted backups: up to 50 days more.",
+    "fr": "Les réponses, avec le nom et l'email d'un membre : 30 jours, 1 an ou jusqu'à effacement, selon l'auteur du formulaire. Messages d'une demande : comme sa réponse, ou 90 jours après sa fin. Réponses à finir : 14 jours. Fichiers : jusqu'à leur carte, 30 jours au plus. Empreintes de l'email et du réseau : un jour. Auteur d'un formulaire : jusqu'à sa suppression. Qui en met un en réunion : 30 jours. Un formulaire anonyme ne garde pas qui l'a écrit. Sauvegardes chiffrées : 50 jours de plus au maximum."
   },
   "icon": "list-checks",
   "gets": [
