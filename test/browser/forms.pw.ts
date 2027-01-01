@@ -100,6 +100,47 @@ for (const [width, dark] of [[1280, false], [1280, true], [390, false], [390, tr
       .toMatchObject({ title: `Ask for a garden: ${theirs}`, text: expect.stringContaining("A bench") });
   });
 
+for (const width of [1280, PHONE.width])
+  test(`a form is sent to people by the keyboard, and answered by who gets it, at ${width} px`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const { form, address } = await madeWith(page, "Choose your lunch", [{ id: "a", kind: "short", label: "What" }]);
+    const app = await openForms(page, { path: form.id, chat: { kind: "person", id: "zoe", name: "Zoe" } });
+    await app.getByRole("button", { name: "Share" }).focus();
+    await page.keyboard.press("Enter");
+    const toPeople = app.getByRole("button", { name: "Send to people…" });
+    await page.evaluate(() => (window.picksNobody = true));
+    await toPeople.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => page.evaluate(() => window.picksNobody)).toBe(false);
+    await page.keyboard.press("Enter");
+    const said = app.getByText("Sent: they have a message from you, with a link.");
+    await expect(said).toBeVisible();
+    await app.getByRole("button", { name: "Send to Zoe" }).click();
+    await expect.poll(() => page.evaluate(() => window.sent.length)).toBe(2);
+    const path = `answer/${form.id}/sent`;
+    const sales = { kind: "team", id: "t2", name: "Sales" };
+    expect(await page.evaluate(() => window.sent)).toEqual([
+      { to: [{ kind: "person", id: "ben", name: "Ben Okafor" }, sales], path },
+      { to: [{ kind: "person", id: "zoe", name: "Zoe" }], path },
+    ]);
+    expect(await wrongIn(page)).toEqual([]);
+
+    // A public form is answered at its address, by another team too.
+    const ben = await context.newPage();
+    const theirs = await openForms(ben, { person: "ben", team: "team-2", path });
+    await expect(theirs.getByRole("heading", { name: "Choose your lunch" })).toBeVisible();
+    await expect(theirs.getByRole("button", { name: "Edit this form" })).toHaveCount(0);
+    await theirs.getByRole("button", { name: "Answer the form" }).click();
+    await expect.poll(() => ben.evaluate(() => window.links.map((l) => new URL(l).pathname))).toEqual([address]);
+  });
+
+test("who may not answer a form that was sent reads why, and nothing of it", async ({ page }) => {
+  const { form } = await madeWith(page, "Salaries of the garden", [{ id: "a", kind: "short", label: "What" }], "ana", { audience: "teams", teams: ["team-1"] });
+  const app = await openForms(page, { person: "ben", team: "team-2", path: `answer/${form.id}/sent` });
+  await expect(app.getByText("This form is for some teams only.")).toBeVisible();
+  await expect(app.getByText("Salaries")).toHaveCount(0);
+});
+
 const three = (page: Page) =>
   madeWith(page, "Order", ["One", "Two", "Three"].map((label) => ({ id: label.toLowerCase(), kind: "short", label })));
 
@@ -204,7 +245,7 @@ for (const width of [390, 1280])
         await expect(app.locator(`[data-id="${id}"] .tools`)).toBeVisible();
         expect(await wrongIn(office)).toEqual([]);
       }
-      expect(await office.frames()[1].evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      expect(await office.frames()[2].evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await app.getByRole("button", { name: "Share" }).click();
       await expect(app.getByRole("dialog")).toBeVisible();
       expect(await wrongIn(office)).toEqual([]);
@@ -325,7 +366,7 @@ test("the page Forms on a phone, in French, keeps what Office does not take", as
   await expect(app.getByText(frWords.notSavedYet)).toBeVisible();
   await expect(app.getByRole("alert")).toContainText(frWords.stopped);
   expect(await wrongIn(page)).toEqual([]);
-  expect(await page.frames()[1].evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width);
+  expect(await page.frames()[2].evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width);
   await app.getByRole("button", { name: frWords.back }).click();
   await app.getByRole("option", { name: new RegExp(frWords.notSavedYet) }).click();
   await expect(title).toHaveValue("Demander un beau jardin");

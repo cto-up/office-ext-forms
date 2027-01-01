@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import { encode } from "uqr";
 import { computed, nextTick, ref, useTemplateRef } from "vue";
-import type { Settings } from "./service";
+import type { Office, Recipient, Settings } from "./service";
 import type { en } from "./words";
 
 /** The link of the form, copied, and its QR code. */
-const { address, audience, sites, w } = defineProps<{
+const { app, id, chat, address, audience, sites, w } = defineProps<{
+  app: Office;
+  id: string;
+  /** With whom the conversation is that Forms was opened from. */
+  chat?: Recipient;
   address: string;
   audience: Settings["audience"];
   /** How many websites show the form. */
@@ -30,6 +34,19 @@ function copy() {
   box.value?.focus();
   box.value?.select();
   said.value = document.execCommand("copy") ? w.copied : w.copyByHand;
+}
+
+/** Office asks before it writes to them. What they may open stays as it is. */
+async function send(known?: Recipient) {
+  said.value = "";
+  try {
+    const to = known ? [known] : await app.pickPeople({ max: 10 });
+    await app.send({ to, path: `answer/${id}/sent` });
+    said.value = w.sentIt;
+  } catch (e) {
+    const { code, message } = e as { code?: string; message?: string };
+    if (code !== "cancelled") said.value = message || w.sendFailed;
+  }
 }
 
 async function show() {
@@ -66,6 +83,12 @@ defineExpose({ show });
           <div class="row">
             <input id="address" ref="box" readonly :value="address" />
             <office-button look="primary" @click="copy">{{ w.copy }}</office-button>
+          </div>
+          <div class="row wrap send">
+            <office-button v-if="chat" @click="send(chat)">{{
+              w.sendTo(chat.name)
+            }}</office-button>
+            <office-button @click="send()">{{ w.sendIt }}</office-button>
           </div>
           <p class="said" role="status">{{ said }}</p>
           <p class="muted">{{ w.shareHints[audience] }} {{ w.shareLive }}</p>

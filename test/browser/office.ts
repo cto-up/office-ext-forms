@@ -8,6 +8,11 @@ declare global {
     BUNDLE: string;
     LOCALE: string;
     PATH: string;
+    /** With whom the conversation is where /form was typed. */
+    CHAT?: { kind: string; id: string; name: string };
+    /** What was sent to people, and whether the next pick is given up. */
+    sent: unknown[];
+    picksNobody: boolean;
     IS_DARK: boolean;
     VARS: Record<string, string>;
     /** What Office says to the next changes, in place of asking the service. */
@@ -42,6 +47,7 @@ window.paths = [];
 window.picks = [];
 window.files = [];
 window.links = [];
+window.sent = [];
 window.runs = [];
 window.refusal = undefined;
 window.unsaved = false;
@@ -105,6 +111,7 @@ async function answer({ method, params }: Request): Promise<unknown> {
         canEdit: true,
         elements: {},
         page: { key: "forms", path: window.PATH },
+        chat: window.CHAT && { id: "c1", kind: "direct", name: window.CHAT.name, to: window.CHAT },
       };
     case "run": {
       window.runs.push(params.command);
@@ -123,6 +130,18 @@ async function answer({ method, params }: Request): Promise<unknown> {
     case "saveFile":
       window.files.push(params.id);
       return true;
+    case "pickPeople":
+      if (window.picksNobody) {
+        window.picksNobody = false;
+        throw { code: "cancelled", message: "Nobody was chosen." };
+      }
+      return [
+        { kind: "person", id: "ben", name: "Ben Okafor" },
+        { kind: "team", id: "t2", name: "Sales" },
+      ];
+    case "send":
+      window.sent.push(params);
+      return { id: "s1" };
     case "openLink":
       window.links.push(params.url);
       return true;

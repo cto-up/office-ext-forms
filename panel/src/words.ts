@@ -135,6 +135,10 @@ export const en = {
   open: "Open",
   qr: "QR code of the link",
   qrHint: "Point a phone at it to open the form.",
+  sendTo: (name: string) => `Send to ${name}`,
+  sendIt: "Send to people…",
+  sentIt: "Sent: they have a message from you, with a link.",
+  sendFailed: "It was not sent. Try again.",
   noAddress: "Office gives this form no public address yet. Try again in a minute.",
   close: "Close",
 
@@ -203,6 +207,8 @@ export const en = {
   yours: "Forms of your team",
   editForm: "Edit this form",
   sendAnother: "Send another answer",
+  outside: "You answer this form on a page of its own.",
+  answerIt: "Answer the form",
   few: "fewer than 5 answers",
   fewAnswers: "Fewer than 5 answers",
   fewAnswersMore:
@@ -454,6 +460,10 @@ export const fr: typeof en = {
   open: "Ouvrir",
   qr: "Code QR du lien",
   qrHint: "Visez-le avec un téléphone pour ouvrir le formulaire.",
+  sendTo: (name) => `Envoyer à ${name}`,
+  sendIt: "Envoyer à des personnes…",
+  sentIt: "Envoyé : un message de vous leur donne un lien.",
+  sendFailed: "L'envoi n'a pas abouti. Réessayez.",
   noAddress:
     "Office ne donne pas encore d'adresse publique à ce formulaire. Réessayez dans une minute.",
   close: "Fermer",
@@ -524,6 +534,8 @@ export const fr: typeof en = {
   yours: "Formulaires de votre équipe",
   editForm: "Modifier ce formulaire",
   sendAnother: "Envoyer une autre réponse",
+  outside: "Vous répondez à ce formulaire sur une page à part.",
+  answerIt: "Répondre au formulaire",
   few: "moins de 5 réponses",
   fewAnswers: "Moins de 5 réponses",
   fewAnswersMore:

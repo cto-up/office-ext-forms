@@ -1,7 +1,7 @@
 {
   "id": "com.ctoup.forms",
   "prefix": "ctoup_forms",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "name": {
     "en": "Forms",
     "fr": "Formulaires"
@@ -36,10 +36,7 @@
     "run": {
       "ours": "https://ctoup-forms.ext.404ville.com"
     },
-    "events": [
-      "item.moved",
-      "app.changed"
-    ],
+    "events": ["item.moved", "app.changed"],
     "access": {
       "cards": "delete"
     },
@@ -63,9 +60,7 @@
         "none": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "type"
-          ],
+          "required": ["type"],
           "properties": {
             "type": {
               "const": "none"
@@ -97,18 +92,12 @@
         "fr": "Écrivez à qui a envoyé cette demande, et lisez ses réponses."
       },
       "icon": "message-square",
-      "surfaces": [
-        "card_panel"
-      ],
+      "surfaces": ["card_panel"],
       "elements": {
         "request": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "type",
-            "at",
-            "from"
-          ],
+          "required": ["type", "at", "from"],
           "properties": {
             "type": {
               "const": "request"
@@ -126,11 +115,7 @@
         "message": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "type",
-            "text",
-            "status"
-          ],
+          "required": ["type", "text", "status"],
           "properties": {
             "type": {
               "const": "message"
@@ -140,22 +125,10 @@
               "maxLength": 2000
             },
             "status": {
-              "enum": [
-                "to_send",
-                "sent",
-                "refused"
-              ]
+              "enum": ["to_send", "sent", "refused"]
             },
             "reason": {
-              "enum": [
-                "",
-                "person",
-                "empty",
-                "long",
-                "day",
-                "full",
-                "ended"
-              ]
+              "enum": ["", "person", "empty", "long", "day", "full", "ended"]
             },
             "at": {
               "type": "string",
@@ -175,11 +148,7 @@
             "fr": "Nouvelle réponse"
           },
           "additionalProperties": false,
-          "required": [
-            "type",
-            "at",
-            "text"
-          ],
+          "required": ["type", "at", "text"],
           "properties": {
             "type": {
               "const": "reply"
@@ -218,17 +187,12 @@
         "en": "Everyone in the meeting answers a form of the team, then reads the results together.",
         "fr": "Tous ceux qui sont dans la réunion répondent à un formulaire de l'équipe, puis lisent les résultats ensemble."
       },
-      "surfaces": [
-        "meeting_panel"
-      ],
+      "surfaces": ["meeting_panel"],
       "elements": {
         "signal": {
           "type": "object",
           "additionalProperties": false,
-          "required": [
-            "type",
-            "at"
-          ],
+          "required": ["type", "at"],
           "properties": {
             "type": {
               "const": "signal"
@@ -240,10 +204,7 @@
           }
         }
       },
-      "permissions": [
-        "state",
-        "run"
-      ],
+      "permissions": ["state", "run"],
       "guests": "edit",
       "starters": [
         {
@@ -306,6 +267,23 @@
     ],
     "commands": [
       {
+        "key": "ctoup_forms_form",
+        "on": "chat",
+        "effect": "read",
+        "for": ["people"],
+        "label": {
+          "en": "Send a form",
+          "fr": "Envoyer un formulaire"
+        },
+        "description": {
+          "en": "Opens your forms, to send one to this conversation. None of the messages are read.",
+          "fr": "Ouvre vos formulaires, pour en envoyer un à cette conversation. Aucun message n'est lu."
+        },
+        "opens": {
+          "page": "forms"
+        }
+      },
+      {
         "key": "ctoup_forms_list",
         "label": {
           "en": "List the forms",
@@ -328,10 +306,7 @@
           "fr": "Un formulaire à modifier, à essayer ou à remplir, ou de quoi en commencer un, pour la page Formulaires et le panneau d'une réunion."
         },
         "effect": "read",
-        "for": [
-          "people",
-          "guests"
-        ],
+        "for": ["people", "guests"],
         "who": true,
         "forget": true,
         "input": {
@@ -348,12 +323,7 @@
             },
             "view": {
               "type": "string",
-              "enum": [
-                "edit",
-                "try",
-                "answer",
-                "meeting"
-              ],
+              "enum": ["edit", "try", "answer", "meeting"],
               "title": {
                 "en": "What for",
                 "fr": "Pour quoi faire"
@@ -373,14 +343,10 @@
           "fr": "Enregistre ce qui a changé dans un formulaire : son adresse publique le montre aussitôt."
         },
         "effect": "change",
-        "for": [
-          "people"
-        ],
+        "for": ["people"],
         "input": {
           "type": "object",
-          "required": [
-            "change"
-          ],
+          "required": ["change"],
           "additionalProperties": false,
           "properties": {
             "change": {
@@ -406,18 +372,12 @@
           "fr": "Envoie la réponse d'un membre, ou d'un invité d'une réunion, à un formulaire, ou l'essaie et crée une carte marquée Test."
         },
         "effect": "change",
-        "for": [
-          "people",
-          "guests"
-        ],
+        "for": ["people", "guests"],
         "who": true,
         "forget": true,
         "input": {
           "type": "object",
-          "required": [
-            "id",
-            "answers"
-          ],
+          "required": ["id", "answers"],
           "additionalProperties": false,
           "properties": {
             "id": {
@@ -466,9 +426,7 @@
           "fr": "Supprime un formulaire avec les réponses qu'il garde, la carte d'un essai, ou ce qu'une adresse email a envoyé aux formulaires de l'équipe. Les autres cartes restent."
         },
         "effect": "delete",
-        "for": [
-          "people"
-        ],
+        "for": ["people"],
         "input": {
           "type": "object",
           "additionalProperties": false,
@@ -529,10 +487,7 @@
             },
             "view": {
               "type": "string",
-              "enum": [
-                "summary",
-                "answers"
-              ],
+              "enum": ["summary", "answers"],
               "title": {
                 "en": "Summary, or answers",
                 "fr": "Résumé, ou réponses"
@@ -568,15 +523,10 @@
           "fr": "Un fichier avec une ligne par réponse, pour la page Formulaires."
         },
         "effect": "read",
-        "for": [
-          "people"
-        ],
+        "for": ["people"],
         "input": {
           "type": "object",
-          "required": [
-            "id",
-            "format"
-          ],
+          "required": ["id", "format"],
           "additionalProperties": false,
           "properties": {
             "id": {
@@ -589,10 +539,7 @@
             },
             "format": {
               "type": "string",
-              "enum": [
-                "xlsx",
-                "csv"
-              ],
+              "enum": ["xlsx", "csv"],
               "title": {
                 "en": "Kind of file",
                 "fr": "Type de fichier"
@@ -620,24 +567,15 @@
           "fr": "Met un formulaire dans la réunion ouverte, montre ses résultats à tous ceux qui y sont, ou le retire."
         },
         "effect": "change",
-        "for": [
-          "people"
-        ],
+        "for": ["people"],
         "input": {
           "type": "object",
-          "required": [
-            "do"
-          ],
+          "required": ["do"],
           "additionalProperties": false,
           "properties": {
             "do": {
               "type": "string",
-              "enum": [
-                "add",
-                "show",
-                "hide",
-                "end"
-              ],
+              "enum": ["add", "show", "hide", "end"],
               "title": {
                 "en": "What to do",
                 "fr": "Que faire"

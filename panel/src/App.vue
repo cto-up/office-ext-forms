@@ -20,6 +20,7 @@ const ANSWER = "answer";
 const at = ref(app.context.page?.path ?? "");
 /** The form of the address, and what of it is shown. */
 const id = computed(() => at.value.split("/")[0]);
+const sent = computed(() => at.value.split("/")[2] === "sent");
 const part = computed(() => at.value.split("/")[1] ?? "");
 /** The forms that are open, and those left before all was saved. */
 const drafts = shallowReactive(new Set<Draft>());
@@ -105,7 +106,14 @@ watch(unsaved, (some) => {
 
 const dark = ref(app.context.theme.dark);
 onUnmounted(app.onTheme((t) => (dark.value = t.dark)));
-onUnmounted(app.onNavigate((path) => (at.value = path)));
+/** With whom the conversation is where /form was typed. */
+const chat = ref(app.context.chat?.to);
+onUnmounted(
+  app.onNavigate((path, from) => {
+    at.value = path;
+    chat.value = from?.chat?.to;
+  })
+);
 provide("dark", dark);
 provide("yesNo", lang ? ["Oui", "Non"] : ["Yes", "No"]);
 provide("say", (sentence: string, undo?: () => void) =>
@@ -119,6 +127,7 @@ provide("say", (sentence: string, undo?: () => void) =>
     v-else-if="id === ANSWER"
     :id="part"
     :key="part"
+    :sent
     :app
     :w
     @back="go('')"
@@ -133,6 +142,7 @@ provide("say", (sentence: string, undo?: () => void) =>
     :w
     :fresh
     :part
+    :chat
     @part="go($event ? `${here.mine.id}/${$event}` : here.mine.id)"
     @back="go('')"
     @last="last"

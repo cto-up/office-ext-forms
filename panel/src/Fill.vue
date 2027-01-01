@@ -5,8 +5,14 @@ import { sending } from "./sending";
 import type { Office, Tried } from "./service";
 import type { en } from "./words";
 
-/** A form for members, answered inside Office. */
-const { id, app, w } = defineProps<{ id: string; app: Office; w: typeof en }>();
+/** A form for members, answered inside Office, or the way to a public one. */
+const { id, app, w, sent: mailed } = defineProps<{
+  id: string;
+  /** Somebody sent it to them: they come to answer. */
+  sent: boolean; 
+  app: Office;
+  w: typeof en;
+}>();
 const emit = defineEmits<{ back: []; edit: [] }>();
 
 const form = ref<Tried>();
@@ -21,7 +27,7 @@ async function start() {
   sent.value = false;
   try {
     const f = await app.run<Tried>("ctoup_forms_open", { id, view: "answer" });
-    if (f.public) return emit("edit");
+    if (f.public && f.edit && !mailed) return emit("edit");
     form.value = f;
   } catch (e) {
     problem.value = refusal(e);
@@ -56,6 +62,16 @@ onUnmounted(() => app.setUnsaved(false));
         <office-button @click="start">{{ w.retry }}</office-button>
       </div>
       <p v-else-if="!form" class="start muted" role="status">{{ w.loading }}</p>
+      <div v-else-if="form.public" class="start">
+        <h1>{{ form.title }}</h1>
+        <p>{{ form.address ? w.outside : w.noAddress }}</p>
+        <office-button
+          v-if="form.address"
+          look="primary"
+          @click="app.openLink(form.address).catch(() => {})"
+          >{{ w.answerIt }}</office-button
+        >
+      </div>
       <template v-else>
         <Preview :page="form.page" :send :pick />
         <p v-if="sent" class="below">

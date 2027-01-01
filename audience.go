@@ -139,9 +139,7 @@ func (s *service) inside(ctx context.Context, in officeext.Installation, run off
 		if err != nil {
 			return o, explained(err)
 		}
-	} else if o.Audience == toPublic && o.team != run.TeamID {
-		return o, noForm
-	} else if !o.answeredBy(run.TeamID) {
+	} else if o.Audience != toPublic && !o.answeredBy(run.TeamID) {
 		return o, problem("",
 			"This form is for some teams only. If you are in one of them, pick it at the top of this page.",
 			"Ce formulaire est réservé à certaines équipes. Si vous êtes dans l'une d'elles, choisissez-la en haut de cette page.")
@@ -187,6 +185,7 @@ func (s *service) ask(ctx context.Context, in officeext.Installation, run office
 	}
 	out := tried{Edit: o.team == run.TeamID, Public: o.Audience == toPublic, Title: o.titled()}
 	if out.Public {
+		out.Address = addressOf(in, o.brand, o.form)
 		return saidDone.In(run.Locale), run.SetData(out)
 	}
 	if out.Page, err = s.pageInside(ctx, o, run); err != nil {

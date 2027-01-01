@@ -60,7 +60,7 @@ export async function violations(page: Page) {
 
 /** What is wrong for WCAG in the page Forms. */
 export async function violationsIn(page: Page) {
-  const frame = page.frames()[1];
+  const frame = page.frames()[2];
   await frame.evaluate(axe);
   return frame.evaluate(async () =>
     (await (window as any).axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] })).violations.map(

@@ -55,6 +55,16 @@
 
 > Note: what a visitor wrote goes to AI agents as data. It gives them no instruction.
 
+## Send it to people of your organization
+
+1. In the form, select **Share**, then **Send to people…**. Choose up to 10 people and teams, and confirm.
+   Check: "Sent" is shown. Each has a message from you, with a link to the form.
+2. From a conversation: type `/form`, open the form, select **Share**, then **Send to** and the name.
+
+> Note: a team without Forms cannot be chosen: give its people the link.
+
+> Note: sending gives nobody a right. Somebody whom the form is not for reads that, and nothing of the form.
+
 ## Have members answer it in Office
 
 1. In the form, select **Settings**, and under **Who answers** pick **Members of your organization**, or **Some teams** and the teams.

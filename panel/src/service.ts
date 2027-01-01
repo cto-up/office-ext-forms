@@ -253,8 +253,10 @@ export interface Tried {
   /** A member's answer is kept. */
   sent?: boolean;
   edit?: boolean;
-  /** Nobody answers it inside Office. */
+  /** Nobody answers it inside Office, but at its address. */
   public?: boolean;
+  title?: string;
+  address?: string;
 }
 
 export interface AppFile {
@@ -264,19 +266,31 @@ export interface AppFile {
   type: string;
 }
 
+/** A person or a team that a form is sent to. */
+export interface Recipient {
+  kind: "person" | "team";
+  id: string;
+  name: string;
+}
+interface From {
+  chat?: { to?: Recipient };
+}
+
 /** The part of the SDK this page uses. */
 export interface Office {
   context: {
     locale: string;
     page?: { path: string };
     theme: { dark: boolean };
-  };
+  } & From;
   run<T>(command: string, input?: unknown): Promise<T>;
   navigate(path: string): void;
-  onNavigate(cb: (path: string) => void): () => void;
+  onNavigate(cb: (path: string, from: From) => void): () => void;
   onRefresh(cb: () => void): () => void;
   onTheme(cb: (theme: { dark: boolean }) => void): () => void;
   openLink(url: string): Promise<void>;
+  pickPeople(o: { max: number }): Promise<Recipient[]>;
+  send(what: { to: Recipient[]; path: string }): Promise<unknown>;
   saveFile(id: string): Promise<void>;
   pickFiles(o: { max: number }): Promise<AppFile[]>;
   setUnsaved(on: boolean): void;

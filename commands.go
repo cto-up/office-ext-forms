@@ -273,6 +273,8 @@ type tried struct {
 	// Public is a form that nobody answers inside Office.
 	Public bool   `json:"public,omitempty"`
 	Title  string `json:"title,omitempty"`
+	// Address is where a public form is answered.
+	Address string `json:"address,omitempty"`
 }
 
 type testCard struct {

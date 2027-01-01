@@ -3,13 +3,13 @@ import { computed, inject, nextTick, onMounted, onUnmounted, ref, useTemplateRef
 import Answers from "./Answers.vue";
 import type { Draft } from "./draft";
 import Editor from "./Editor.vue";
-import { isClosed, refusedIn, type Office, type Reason } from "./service";
+import { isClosed, refusedIn, type Office, type Reason, type Recipient } from "./service";
 import Settings from "./Settings.vue";
 import Share from "./Share.vue";
 import TryIt from "./TryIt.vue";
 import type { en } from "./words";
 
-const { draft, app, w, fresh, part } = defineProps<{
+const { draft, app, w, fresh, part, chat } = defineProps<{
   draft: Draft;
   app: Office;
   w: typeof en;
@@ -17,6 +17,7 @@ const { draft, app, w, fresh, part } = defineProps<{
   fresh: boolean;
   /** What of the form is shown: "" for its questions, answers or settings. */
   part: string;
+  chat?: Recipient;
 }>();
 const emit = defineEmits<{ back: []; deleted: []; last: []; part: [part: string] }>();
 const say = inject<(sentence: string) => void>("say")!;
@@ -202,6 +203,9 @@ onUnmounted(app.onRefresh(() => void draft.refresh()));
     </main>
     <Share
       ref="share"
+      :id="draft.mine.id"
+      :app
+      :chat
       :address="about.address ?? ''"
       :audience="draft.mine.audience"
       :sites="draft.mine.sites.length"

@@ -46,7 +46,7 @@ const DARK = {
 };
 
 /** Opens the page Forms in a frame as Office's, on the service of the tests. */
-export async function openForms(page: Page, { person = "ana", locale = "en", path = "", dark = false, card = "", team = "", meeting = "" } = {}) {
+export async function openForms(page: Page, { person = "ana", locale = "en", path = "", dark = false, card = "", team = "", meeting = "", chat = undefined as Window["CHAT"] } = {}) {
   await page.exposeFunction("panel", async (card: string, ops?: unknown[]) =>
     (await page.request.post("/panel", { data: { person, card, ops: ops ?? [] } })).json()
   );
@@ -70,6 +70,7 @@ export async function openForms(page: Page, { person = "ana", locale = "en", pat
     BUNDLE: readFileSync(at(`../../apps/${card ? "ctoup_forms_request" : meeting ? "ctoup_forms_meeting" : "ctoup_forms_page"}/index.html`), "utf8"),
     LOCALE: locale,
     PATH: path,
+    CHAT: chat,
     CARD: card,
     MEETING: meeting,
     GUEST: person.startsWith("guest-"),
@@ -80,5 +81,5 @@ export async function openForms(page: Page, { person = "ana", locale = "en", pat
 <iframe sandbox="allow-scripts" allow="fullscreen" title="Forms" style="display:block;width:100vw;height:100vh;border:0"></iframe>
 <script>Object.assign(window, ${JSON.stringify(values).replace(/</g, "\\u003c")});</script>
 <script>${js.outputFiles[0].text.replace(/<\/script/g, "<\\/script")}</script>`);
-  return page.frameLocator("iframe");
+  return page.frameLocator("iframe").frameLocator("iframe");
 }
